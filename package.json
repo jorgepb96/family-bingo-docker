@@ -1,0 +1,23 @@
+{
+  "name": "bingo-en-directo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node scripts/build.js",
+    "start": "node server/index.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "ws": "8.23.4"
+  },
+  "devDependencies": {
+    "@fontsource-variable/bricolage-grotesque": "6.0.0",
+    "@fontsource/bowlby-one": "6.0.0",
+    "esbuild": "0.28.2",
+    "three": "0.188.0"
+  }
+}

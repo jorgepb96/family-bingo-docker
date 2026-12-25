@@ -1,0 +1,25 @@
+services:
+  bingo:
+    build: .
+    image: bingo-en-directo
+    container_name: bingo
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${BINGO_PORT:-8090}:8080"
+    environment:
+      BINGO_PIN: "${BINGO_PIN:-}"
+      BINGO_MIN: "${BINGO_MIN:-0}"
+      BINGO_MAX: "${BINGO_MAX:-90}"
+      BINGO_INTERVAL: "${BINGO_INTERVAL:-12}"
+    volumes:
+      - bingo-datos:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  bingo-datos:

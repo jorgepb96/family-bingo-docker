@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#08262a">
+<title>Bingo en directo</title>
+<link rel="icon" href="icon.svg">
+<link rel="preload" href="vendor/bowlby.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="garland" id="garland" aria-hidden="true"></div>
+
+<div class="app" id="app" inert data-wait>
+  <header>
+    <h1>Bingo</h1>
+    <p class="count"><b id="inside">91</b> en el bombo</p>
+    <p class="count out"><b id="drawn">0</b> fuera</p>
+    <p class="people"><i class="dot"></i><span id="people">1</span><span class="wide">en la sala</span></p>
+    <nav>
+      <button id="btnHost" class="quiet" hidden>Dirigir</button>
+      <button id="btnFull" class="quiet">Pantalla completa</button>
+      <button id="btnSound" class="quiet">Sonido<span class="wide"> y voz</span></button>
+    </nav>
+  </header>
+
+  <main data-tab="board" id="main">
+    <section class="left">
+      <div class="stage" id="stage"></div>
+      <div class="recent">
+        <button class="last" id="last" title="Repetir el número en voz alta" aria-label="Repetir el último número"><span class="empty">?</span></button>
+        <div class="flow">
+          <p id="status" role="status">Todo listo</p>
+          <div class="bar"><i id="bar"></i></div>
+          <div class="previous" id="previous" aria-label="Bolas anteriores"></div>
+        </div>
+      </div>
+      <div class="host" id="host" hidden>
+        <button id="btnDraw" class="primary">Sacar bola</button>
+        <button id="btnAuto" class="toggle" aria-pressed="false"><i></i>Automático</button>
+        <div class="stepper" role="group" aria-label="Segundos entre bolas">
+          <button id="slower" aria-label="Menos segundos">−</button>
+          <output id="interval">12 s</output>
+          <button id="faster" aria-label="Más segundos">+</button>
+        </div>
+        <button id="btnNew" class="quiet">Nueva partida</button>
+      </div>
+    </section>
+
+    <div class="tabs" role="tablist">
+      <button role="tab" data-to="board" aria-selected="true">Tablero</button>
+      <button role="tab" data-to="cards" aria-selected="false">Mis cartones</button>
+    </div>
+
+    <section class="right" id="right">
+      <div class="board" id="board" aria-label="Tablero de números"></div>
+      <div class="mine" id="mine">
+        <div class="cards" id="cards"></div>
+        <div class="tools">
+          <p id="mineText"></p>
+          <div id="paper"><button data-shout="line">¡Línea!</button><button data-shout="bingo">¡Bingo!</button></div>
+          <button id="btnCards" class="quiet">Cambiar cartones</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<canvas id="gl" aria-hidden="true"></canvas>
+
+<div class="claim" id="claim" role="alert" hidden>
+  <p id="claimText"></p>
+  <div id="claimButtons"><button class="primary" id="claimOk">Es correcto</button><button id="claimNo">No, seguimos</button></div>
+</div>
+
+<div class="win" id="win" role="alert" hidden>
+  <p class="shout" id="winKind"></p>
+  <p class="who" id="winWho"></p>
+  <div><button class="primary" id="winNew">Nueva partida</button><button id="winClose">Cerrar</button></div>
+</div>
+
+<p class="notice" id="notice" role="status" hidden></p>
+
+<div class="splash" id="splash" aria-hidden="true" hidden></div>
+
+<div class="door" id="door">
+  <div class="doorstage" id="doorStage"></div>
+  <form id="joinForm">
+    <h2 class="marquee" aria-label="Bingo"><i>B</i><i>I</i><i>N</i><i>G</i><i>O</i></h2>
+    <label for="name">Tu nombre</label>
+    <input id="name" maxlength="20" autocomplete="nickname" placeholder="Pepa" required>
+    <fieldset>
+      <legend>¿Con qué juegas?</legend>
+      <div class="pick" id="pick">
+        <label><input type="radio" name="n" value="0" checked><span class="word">Papel</span></label>
+        <label><input type="radio" name="n" value="1"><span>1</span></label>
+        <label><input type="radio" name="n" value="2"><span>2</span></label>
+        <label><input type="radio" name="n" value="3"><span>3</span></label>
+        <label><input type="radio" name="n" value="4"><span>4</span></label>
+      </div>
+      <small>Papel: marcas tu cartón físico y cantas con los botones. Del 1 al 4: cartones en pantalla que se marcan solos.</small>
+    </fieldset>
+    <button class="primary">Entrar a la partida</button>
+  </form>
+</div>
+
+<dialog id="dlgNew">
+  <form method="dialog" id="newForm">
+    <h2>Nueva partida</h2>
+    <p id="newWarn"></p>
+    <label for="max">Última bola</label>
+    <input id="max" type="number" inputmode="numeric" min="15" max="200" required>
+    <div class="chips" id="maxChips"><button type="button">30</button><button type="button">50</button><button type="button">75</button><button type="button">90</button><button type="button">100</button></div>
+    <fieldset class="seg"><legend>Primera bola</legend>
+      <label><input type="radio" name="min" value="0"><span>0</span></label>
+      <label><input type="radio" name="min" value="1"><span>1</span></label>
+    </fieldset>
+    <menu><button type="button" data-close>Cancelar</button><button class="primary" value="ok">Empezar partida</button></menu>
+  </form>
+</dialog>
+
+<dialog id="dlgSound">
+  <form method="dialog">
+    <h2>Sonido y voz</h2>
+    <p>Estos ajustes solo cambian este dispositivo.</p>
+    <label for="volFx">Efectos de sonido</label>
+    <input id="volFx" type="range" min="0" max="1" step="0.05">
+    <label class="check"><input id="voiceOn" type="checkbox"> Leer los números en voz alta</label>
+    <label for="volVoice">Volumen de la voz</label>
+    <input id="volVoice" type="range" min="0" max="1" step="0.05">
+    <label for="voiceSel">Voz</label>
+    <select id="voiceSel"></select>
+    <label class="check"><input id="nick" type="checkbox"> Decir los apodos (el 22, los dos patitos)</label>
+    <menu><button type="button" id="voiceTest">Probar</button><button class="primary">Hecho</button></menu>
+  </form>
+</dialog>
+
+<dialog id="dlgPin">
+  <form id="pinForm">
+    <h2>Dirigir la partida</h2>
+    <label for="pin">PIN</label>
+    <input id="pin" type="password" autocomplete="off" required>
+    <p class="error" id="pinError" role="alert"></p>
+    <menu><button type="button" data-close>Cancelar</button><button class="primary">Dirigir</button></menu>
+  </form>
+</dialog>
+
+<dialog id="dlgCards">
+  <form method="dialog" id="cardsForm">
+    <h2>Tus cartones</h2>
+    <p>Se reparten cartones nuevos al azar.</p>
+    <div class="pick" id="pick2"></div>
+    <menu><button type="button" data-close>Cancelar</button><button class="primary" value="ok">Repartir</button></menu>
+  </form>
+</dialog>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
