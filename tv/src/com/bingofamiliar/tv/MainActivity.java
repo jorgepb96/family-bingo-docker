@@ -7,6 +7,7 @@ import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -39,6 +40,7 @@ public class MainActivity extends Activity {
         s.setAllowContentAccess(false);
         voice = new Voice(web);
         web.addJavascriptInterface(voice, "BingoVoz");
+        web.addJavascriptInterface(new Exit(), "BingoApp");
         web.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
                 Uri u = r.getUrl();
@@ -52,6 +54,12 @@ public class MainActivity extends Activity {
         setContentView(web);
         web.loadUrl("https://" + HOME + "/");
         web.requestFocus();
+    }
+
+    private class Exit {
+        @JavascriptInterface public void salir() {
+            runOnUiThread(new Runnable() { @Override public void run() { finish(); } });
+        }
     }
 
     private static String type(String p) {

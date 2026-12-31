@@ -6,7 +6,7 @@ const make = (tag, props) => Object.assign(document.createElement(tag), props);
 window.bingoTele = true;
 document.body.classList.add('tele');
 let saved; try { saved = JSON.parse(localStorage.getItem('bingo.partida')) ?? undefined; } catch { /* primera vez */ }
-const game = new Game({ saved: saved && { ...saved, players: [] } });
+const game = new Game({ firstMs: 3600, saved: saved && { ...saved, players: [] } });
 const tv = game.join('tele', 'Tele');
 let show = null; let starting = null;
 try { localStorage.setItem('bingo.name', '"Tele"'); } catch { /* sin memoria */ }
@@ -25,37 +25,48 @@ window.bingoLocal = (cb) => {
   return { readyState: 1, send(text) {
     const m = JSON.parse(text);
     if (m.t === 'auto') game.setAuto(m.on, m.interval);
-    if (m.t === 'new') { game.reset({ min: m.min, max: m.max }); go(2600); }
+    if (m.t === 'new') { game.reset({ min: m.min, max: m.max }); go(1200); }
   } };
 };
+// Parar es inmediato: si estaba barajando, esa bola no sale
+function pause() {
+  clearTimeout(starting); starting = null;
+  const cut = game.halt(); game.setAuto(false);
+  if (cut) show?.({ t: 'halt' });
+  paint();
+}
 function go(ms) { clearTimeout(starting); starting = setTimeout(() => { starting = null; game.setAuto(true); }, ms); paint(); }
 
 /* ---------- portada y botones ---------- */
 const form = $('joinForm');
 form.querySelectorAll('label, fieldset, #name').forEach((e) => { e.hidden = true; });
 $('name').required = false;
-const playing = game.called.length > 0 && !game.finished;
-const enter = form.querySelector('.primary'); enter.textContent = playing ? 'Seguir la partida' : 'Empezar';
-const again = make('button', { type: 'button', textContent: 'Partida nueva', hidden: !playing });
-again.onclick = () => { game.reset(); form.requestSubmit(); };
-form.append(again, make('p', { className: 'hint', textContent: playing ? `Han salido ${game.called.length} bolas.` : 'Las bolas salen solas. Jugad con cartones de papel.' }),
-  make('p', { className: 'hint', textContent: 'Con OK paras y sigues, por ejemplo para comprobar una línea.' }));
 if (game.finished) game.reset();
-form.addEventListener('submit', () => go(2900));
+const enter = form.querySelector('.primary');
+const again = make('button', { type: 'button', textContent: 'Partida nueva' });
+const hint = make('p', { className: 'hint' });
+again.onclick = () => { game.reset(); form.requestSubmit(); };
+form.append(again, hint, make('p', { className: 'hint', textContent: 'OK para y sigue. Atrás abre el menú.' }));
+function front() {
+  const playing = game.called.length > 0;
+  enter.textContent = playing ? 'Seguir la partida' : 'Empezar'; again.hidden = !playing;
+  hint.textContent = playing ? `Han salido ${game.called.length} bolas.` : 'Las bolas salen solas. Jugad con cartones de papel.';
+}
+front();
+form.addEventListener('submit', () => go(700));
 
 const main = make('button', { id: 'btnMain', className: 'primary' });
 $('host').prepend(main);
 main.onclick = () => {
   if (game.finished) return $('btnNew').click();
-  if (starting) { clearTimeout(starting); starting = null; return paint(); }
-  return game.setAuto(!game.auto);
+  return game.auto || starting ? pause() : go(0);
 };
 function paint() { main.textContent = game.finished ? 'Otra partida' : game.auto || starting ? 'Pausar' : game.called.length ? 'Seguir' : 'Empezar'; }
 paint();
 
 const mark = () => { for (const b of $('maxChips').children) b.classList.toggle('on', b.textContent === $('max').value); };
 $('maxChips').addEventListener('click', () => setTimeout(mark));
-$('btnNew').addEventListener('click', () => window.bingoFuera());
+$('btnNew').addEventListener('click', () => pause());
 new MutationObserver(() => {
   if (!$('dlgNew').open) return;
   $('newWarn').textContent = game.called.length ? 'La partida actual se termina.' : 'Elige con cuántas bolas jugáis.';
@@ -102,14 +113,45 @@ setInterval(() => {
   const on = document.activeElement;
   if (on !== document.body && !on.disabled && layer().contains(on) && !on.closest('[hidden]')) return;
   if (!choices().includes(document.activeElement)) first(); }, 400);
-// Atrás: cierra la ventana abierta; si no hay, para la partida; y con la partida parada, sale
+/* ---------- menú ---------- */
+const menu = make('dialog', { id: 'dlgMenu' });
+menu.append(make('h2', { textContent: 'Menú' }));
+let resume = false;
+const option = (text, run, cls = '') => { const b = make('button', { type: 'button', textContent: text, className: cls }); b.onclick = run; menu.append(b); return b; };
+const close = () => { menu.close(); if (resume) go(300); };
+option('Seguir jugando', close, 'primary');
+option('Partida nueva', () => { menu.close(); $('btnNew').click(); });
+option('Sonido y voz', () => { menu.close(); $('btnSound').click(); });
+const end = option('Terminar la partida', () => {
+  if (end.dataset.sure === undefined && game.called.length) { end.dataset.sure = ''; end.textContent = '¿Seguro? Pulsa otra vez'; return; }
+  menu.close(); game.reset(); front(); window.bingoPortada(); enter.focus();
+});
+option('Salir del bingo', () => window.BingoApp?.salir());
+document.body.append(menu);
+function openMenu() {
+  resume = Boolean(game.auto || starting); pause();
+  delete end.dataset.sure; end.textContent = 'Terminar la partida';
+  menu.showModal(); menu.querySelector('.primary').focus();
+}
+const btnMenu = make('button', { id: 'btnMenu', className: 'quiet', textContent: 'Menú' });
+btnMenu.onclick = openMenu; $('host').append(btnMenu);
+// Atrás: en la portada sale; jugando abre el menú; en una ventana, la cierra
 window.bingoAtras = () => {
   const d = document.querySelector('dialog[open]');
+  if (d === menu) { close(); return true; }
   if (d) { d.close(); return true; }
-  if (!game.auto && !starting) return false;
-  clearTimeout(starting); starting = null; game.setAuto(false); paint(); return true;
+  if (layer() === $('door')) return false;
+  openMenu(); return true;
 };
-window.bingoFuera = () => { clearTimeout(starting); starting = null; game.setAuto(false); paint(); };
+window.bingoFuera = pause;
+
+/* ---------- ajuste fino del sonido ---------- */
+const late = make('input', { type: 'range', min: -300, max: 500, step: 25, id: 'retardo' });
+const lateText = make('label', { htmlFor: 'retardo' });
+const lateShow = () => { lateText.textContent = `Adelantar el sonido: ${late.value > 0 ? '+' : ''}${late.value} ms`; };
+late.oninput = () => { lateShow(); window.bingoRetardo(Number(late.value)); };
+$('voiceSel').after(lateText, late);
+$('btnSound').addEventListener('click', () => { late.value = window.bingoAudio().extra; lateShow(); });
 
 // Tamaño de las casillas en píxeles, calculado una vez: medirlas con CSS a cada cambio costaba 200 ms en la tele
 const sizes = () => { const c = $('board').firstElementChild; if (c?.clientWidth) document.documentElement.style.setProperty('--casilla', `${Math.min(c.clientWidth, c.clientHeight)}px`); };

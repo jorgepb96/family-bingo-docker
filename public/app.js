@@ -241,7 +241,10 @@ const on = {
       splash('¡Empieza la partida!', 1900);
       sfx.start();
       voice.phrase('¡Empieza la partida! ¡Suerte a todos!', 'empieza');
-      for (const n of [3, 2, 1]) later(ms - n * 1000, () => { splash(n, 950, true); sfx.count(n === 1); });
+      for (const n of [3, 2, 1]) {
+        later(ms - n * 1000, () => splash(n, 950, true));
+        later(Math.max(0, ms - n * 1000 - sfx.lag() * 1000), () => sfx.count(n === 1)); // el sonido se pide antes: tarda en oírse
+      }
     }
     sfx.shuffle(ms); scene?.shuffle(ms);
   },
@@ -253,7 +256,7 @@ const on = {
     sfx.whoosh((T.exit + T.grow + T.hold) / 1000);
     sfx.land(LAND / 1000);
     scene?.reveal(n, () => target(n));
-    later(T.exit + T.grow * 0.75, () => voice.number(n));
+    later(Math.max(0, T.exit + T.grow * 0.75 - voice.delay()), () => voice.number(n));
     later(LAND, () => {
       flying = null;
       if (!S) return;
@@ -288,6 +291,7 @@ const on = {
     sfx.pour(1.8);
     refill = true;
   },
+  halt() { clearShow(); sfx.stopShuffle(); voice.stop(); scene?.cancel(); },
   notice({ text }) { notice(text); },
   pin({ ok, error }) {
     if (ok) { $('dlgPin').close(); $('pinForm').reset(); notice('Ahora diriges la partida.'); }
@@ -369,6 +373,12 @@ $('joinForm').addEventListener('submit', (e) => {
   connect();
   keepAwake();
 });
+// En la app de la tele se puede terminar y volver a la portada
+window.bingoPortada = () => {
+  joined = false; clearShow(); hideWin(); sfx.stopShuffle(); voice.stop(); scene?.cancel();
+  $('door').hidden = false; $('door').classList.remove('bye'); $('app').inert = true; $('app').dataset.wait = '';
+  scene?.moveTo($('doorStage'), calm ? 0 : 900); scene?.whirl(1500);
+};
 // Mantiene la pantalla encendida durante la partida (el navegador lo exige por HTTPS).
 async function keepAwake() { try { await navigator.wakeLock?.request('screen'); } catch { /* no disponible */ } }
 document.addEventListener('visibilitychange', () => { if (joined && !document.hidden) { sfx.unlock(); keepAwake(); } });
@@ -440,3 +450,8 @@ voice.init(() => {
 });
 
 start3d();
+// La app de la tele puede sonar sin que nadie toque nada: el audio se prepara mientras se ve la portada
+if (window.bingoTele) setTimeout(() => sfx.unlock(), 700);
+if (window.bingoTele) sfx.setExtraLag(store.get('retardo', 0));
+window.bingoRetardo = (ms) => { store.set('retardo', ms / 1000); sfx.setExtraLag(ms / 1000); };
+window.bingoAudio = () => ({ lag: sfx.lag(), extra: store.get('retardo', 0) * 1000, base: sfx.context()?.baseLatency, out: sfx.context()?.outputLatency, rate: sfx.context()?.sampleRate });

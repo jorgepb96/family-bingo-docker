@@ -1,5 +1,5 @@
 // Lee los números en español con la voz del dispositivo. Si no hay ninguna, usa la del servidor.
-import { context } from './audio.js';
+import { context, lag } from './audio.js';
 
 const synth = window.speechSynthesis;
 const app = window.BingoVoz; // voz de Android, en la app de la tele
@@ -9,6 +9,10 @@ export const opts = { on: true, volume: 1, nick: true, voice: '' };
 let list = [], keep = null, source = null, turn = 0, gap = null;
 
 export function voices() { return list; }
+// Android tarda en preparar cada frase; se mide y se pide con ese adelanto
+let prep = 350, asked = 0;
+window.bingoVozEmpieza = () => { if (asked) prep = prep * 0.6 + Math.min(900, performance.now() - asked) * 0.4; asked = 0; };
+export const delay = () => (app && opts.on ? prep + lag() * 1000 : 0);
 function load() {
   if (app) { try { list = JSON.parse(app.voices()); } catch { list = []; } onchange?.(); return; }
   const good = /natural|neural|premium|enhanced|mejorada|google|siri|m[oó]nica|marisol|jorge|elvira|[aá]lvaro/i;
@@ -43,7 +47,7 @@ function say(parts, fallback) {
       if (parts[i + 1]) gap = setTimeout(() => next(i + 1), parts[i + 1][1]);
     };
     setTimeout(go, 1500 + text.length * 130); // por si el navegador no avisa de que ha terminado
-    if (app) { ended = { id: `${mine}${i}`, go }; app.speak(text, ended.id, voice.voiceURI, rate, opts.volume); return; }
+    if (app) { ended = { id: `${mine}${i}`, go }; asked = i ? 0 : performance.now(); app.speak(text, ended.id, voice.voiceURI, rate, opts.volume); return; }
     const u = new SpeechSynthesisUtterance(text);
     u.voice = voice; u.lang = voice.lang; u.volume = opts.volume; u.rate = rate; u.pitch = 1.05;
     u.onend = u.onerror = go;

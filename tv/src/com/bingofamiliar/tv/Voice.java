@@ -39,7 +39,7 @@ class Voice {
         tts.setLanguage(new Locale("es", "ES"));
         tts.setPitch(1.04f);
         tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-            @Override public void onStart(String id) { }
+            @Override public void onStart(String id) { run("window.bingoVozEmpieza&&bingoVozEmpieza()"); }
             @Override public void onDone(String id) { ended(id); }
             @Override public void onError(String id) { ended(id); }
         });

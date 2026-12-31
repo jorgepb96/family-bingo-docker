@@ -23,6 +23,24 @@ export function unlock() {
   if (ctx.state !== 'running') ctx.resume();
 }
 export const context = () => ctx;
+// Lo que tarda el sonido en oírse desde que se pide. Lo programado se adelanta ese tiempo para que coincida con la imagen.
+let extra = 0;
+export function setExtraLag(s) { extra = s; }
+export const lag = () => (ctx ? Math.min(1, Math.max(0, (ctx.outputLatency || ctx.baseLatency || 0) + extra)) : 0);
+const ahead = () => ctx.currentTime - lag();
+// Programa muchos golpes poco a poco: crearlos todos de golpe congelaba la imagen
+let pumping = [];
+function pump(hits, bus) {
+  hits.sort((a, b) => a[0] - b[0]);
+  const job = { timer: null }; let k = 0;
+  const go = () => {
+    const main = dry; dry = bus;
+    for (; k < hits.length && hits[k][0] < ctx.currentTime + 0.45; k++) if (hits[k][0] > ctx.currentTime - 0.02) hits[k][1](hits[k][0]);
+    dry = main;
+    job.timer = k < hits.length ? setTimeout(go, 140) : null;
+  };
+  go(); return job;
+}
 export function setVolume(v) { volume = v; if (master) master.gain.setTargetAtTime(v, ctx.currentTime, 0.03); }
 
 function buffer(sec, fn) {
@@ -75,29 +93,30 @@ export function stopShuffle() {
   if (!ctx) return;
   for (const g of live) { g.gain.cancelScheduledValues(ctx.currentTime); g.gain.setTargetAtTime(0, ctx.currentTime, 0.03); }
   live = [];
+  pumping.forEach((j) => clearTimeout(j.timer)); pumping = [];
 }
 // Bolas chocando dentro del bombo, el giro del metal y un redoble que anuncia la bola.
 export function shuffle(ms) {
   if (!ctx) return;
   stopShuffle();
-  const t0 = ctx.currentTime + 0.02, D = ms / 1000;
+  const t0 = ahead() + 0.02, D = ms / 1000, hits = [];
   const bus = ctx.createGain(); bus.connect(dry); live.push(bus);
-  const mainDry = dry; dry = bus;
   for (let t = 0; t < D;) {
     const ramp = Math.min(1, t / 0.5, 0.35 + (D - t) / 0.5);
-    play(clacks[Math.floor(Math.random() * clacks.length)], t0 + t, rnd(0.06, 0.34) * ramp, { rate: rnd(0.72, 1.3), pan: rnd(-0.7, 0.7) });
+    hits.push([t0 + t, (at) => play(clacks[Math.floor(Math.random() * clacks.length)], at, rnd(0.06, 0.34) * ramp, { rate: rnd(0.72, 1.3), pan: rnd(-0.7, 0.7) })]);
     t += -Math.log(1 - Math.random()) / (14 + 34 * ramp);
   }
-  for (let t = 0; t < D; t += 0.16) play(noise, t0 + t, 0.05, { dur: 0.12, filter: ['bandpass', 420 + (Math.round(t / 0.16) % 2) * 160, 3] });
+  for (let t = 0; t < D; t += 0.16) hits.push([t0 + t, (at) => play(noise, at, 0.05, { dur: 0.12, filter: ['bandpass', 420 + (Math.round(t / 0.16) % 2) * 160, 3] })]);
   const roll = Math.min(1.5, D * 0.6);
-  for (let t = D - roll; t < D; t += 0.043) play(noise, t0 + t, 0.02 + 0.12 * ((t - D + roll) / roll) ** 2, { dur: 0.035, filter: ['bandpass', 1900, 0.8] });
-  dry = mainDry;
+  for (let t = D - roll; t < D; t += 0.043) hits.push([t0 + t, (at) => play(noise, at, 0.02 + 0.12 * ((t - D + roll) / roll) ** 2, { dur: 0.035, filter: ['bandpass', 1900, 0.8] })]);
+  pumping.push(pump(hits, bus));
 }
 // Sale la bola: soplido, «pop» y campanas que suben.
 export function reveal(delay) {
   if (!ctx) return;
   stopShuffle();
-  const t = ctx.currentTime;
+  const t = Math.max(ahead(), ctx.currentTime - 0.18);
+  delay = Math.max(0, delay + ahead() - t);
   play(clacks[1], t + 0.18, 0.5, { rate: 0.6 }); play(clacks[2], t + 0.36, 0.45, { rate: 0.75 }); play(clacks[4], t + 0.54, 0.5, { rate: 0.65 });
   tone(260, t + delay, 0.3, 0.32, 'triangle', 1050);
   play(noise, t + delay, 0.09, { dur: 0.5, filter: ['bandpass', 1300, 0.6] });
@@ -105,7 +124,7 @@ export function reveal(delay) {
 }
 export function whoosh(delay = 0) {
   if (!ctx) return;
-  const t = ctx.currentTime + delay, f = ctx.createBiquadFilter(), g = ctx.createGain(), s = ctx.createBufferSource();
+  const t = Math.max(ctx.currentTime, ahead() + delay), f = ctx.createBiquadFilter(), g = ctx.createGain(), s = ctx.createBufferSource();
   s.buffer = noise; f.type = 'bandpass'; f.Q.value = 1.4;
   f.frequency.setValueAtTime(350, t); f.frequency.exponentialRampToValueAtTime(2600, t + 0.6);
   g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.14, t + 0.45); g.gain.linearRampToValueAtTime(0.0001, t + 0.8);
@@ -113,7 +132,7 @@ export function whoosh(delay = 0) {
 }
 export function land(delay = 0) {
   if (!ctx) return;
-  const t = ctx.currentTime + delay;
+  const t = Math.max(ctx.currentTime, ahead() + delay);
   play(clacks[0], t, 0.7, { rate: 0.5 }); tone(170, t, 0.16, 0.3, 'sine', 70); bell(midi(88), t + 0.03, 0.07, 0.5);
 }
 export function hit() { // el número está en tu cartón
@@ -149,7 +168,7 @@ function applause(sec, delay) {
 export function pour(sec = 1.9) { // las bolas caen dentro del bombo
   if (!ctx) return;
   const t0 = ctx.currentTime + 0.05;
-  for (let i = 0; i < 80; i++) play(clacks[i % clacks.length], t0 + (i / 80) * sec + rnd(0, 0.05), rnd(0.08, 0.34), { rate: rnd(0.7, 1.25), pan: rnd(-0.6, 0.6) });
+  pump(Array.from({ length: 80 }, (_, i) => [t0 + (i / 80) * sec + rnd(0, 0.05), (at) => play(clacks[i % clacks.length], at, rnd(0.08, 0.34), { rate: rnd(0.7, 1.25), pan: rnd(-0.6, 0.6) })]), dry);
   [60, 64, 67, 72, 76, 79, 84].forEach((m, i) => bell(midi(m), t0 + sec * 0.35 + i * 0.13, 0.07, 1.2));
 }
 export function count(last) { // cuenta atrás: 3, 2, 1

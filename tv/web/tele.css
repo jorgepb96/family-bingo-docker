@@ -1,5 +1,5 @@
 /* Solo en la app de la tele */
-.tele .people, .tele #btnFull, .tele #btnHost, .tele #btnDraw, .tele #btnAuto, .tele .mine, .tele .tabs, .tele #claim, .tele label[for=max], .tele #max, .tele #dlgSound form > p { display: none !important; }
+.tele .people, .tele #btnFull, .tele #btnHost, .tele #btnSound, .tele #btnNew, .tele #btnDraw, .tele #btnAuto, .tele .mine, .tele .tabs, .tele #claim, .tele label[for=max], .tele #max, .tele #dlgSound form > p { display: none !important; }
 .tele .app { padding: 0 34px 26px; } .tele header { font-size: 19px; } .tele h1 { font-size: 36px; } .tele header b { font-size: 27px; }
 .tele .cell, .tele .ball { container-type: normal; contain: layout style; } .tele .board, .tele .previous, .tele .last, .tele #status, .tele .stage { contain: layout paint style; }
 .tele .cell > span, .tele .cell .ball { width: calc(var(--casilla) * .96); height: calc(var(--casilla) * .96); }
@@ -26,3 +26,5 @@
 .tele .board { box-shadow: none; border: 2px solid #1c5b5e; }
 .tele .cell .hole { box-shadow: none; background: radial-gradient(circle at 50% 62%, var(--socket) 50%, #051c1f 71%); }
 .tele .ball { box-shadow: none; }
+#dlgMenu[open] { display: grid; gap: 14px; width: 480px; } #dlgMenu h2 { margin-bottom: 6px; } #dlgMenu button { font-size: 23px; min-height: 62px; }
+#dlgMenu [data-sure] { background: var(--tomato); color: #fff; }

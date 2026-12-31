@@ -16,8 +16,9 @@ const clamp = (v, lo, hi, def) => {
 };
 
 export class Game extends EventEmitter {
-  constructor({ min = 0, max = 90, interval = 12, saved } = {}) {
+  constructor({ min = 0, max = 90, interval = 12, saved, firstMs = FIRST_MS } = {}) {
     super();
+    this.firstMs = firstMs;
     this.min = Number(min) === 1 ? 1 : 0;
     this.max = clamp(max, LIMITS.maxLow, LIMITS.maxHigh, 90);
     this.interval = clamp(interval, LIMITS.intervalLow, LIMITS.intervalHigh, 12);
@@ -65,7 +66,7 @@ export class Game extends EventEmitter {
 
   /* ---------- bolas ---------- */
   get shuffleMs() {
-    if (!this.called.length) return FIRST_MS;
+    if (!this.called.length) return this.firstMs;
     return this.auto ? Math.min(4000, this.interval * 1000 - REVEAL_MS) : 3000;
   }
 
@@ -77,6 +78,13 @@ export class Game extends EventEmitter {
     this.emit('shuffle', { ms, first: !this.called.length });
     this.changed();
     this.timer = setTimeout(() => this.reveal(), ms);
+    return true;
+  }
+
+  // Deja de barajar: esa bola no llega a salir
+  halt() {
+    if (this.phase !== 'shuffling') return false;
+    clearTimeout(this.timer); this.phase = 'idle';
     return true;
   }
 
@@ -159,7 +167,7 @@ export class Game extends EventEmitter {
     this.claim = { kind, pid: p.pid, name: p.name };
     this.clearNext();
     // Si se estaba barajando, esa bola ya no sale: se vuelve a barajar al seguir.
-    if (this.phase === 'shuffling') { clearTimeout(this.timer); this.phase = 'idle'; }
+    this.halt();
     this.emit('shout', this.claim);
     this.changed();
     return true;
