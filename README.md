@@ -45,6 +45,8 @@ Pon un `BINGO_PIN` y usa un proxy con HTTPS que permita WebSocket. Con HTTPS, ad
 
 ## App para Android TV y Google TV
 
+[INSTALAR_APP.md](INSTALAR_APP.md) dice en qué aparatos funciona y trae un prompt listo para que la instale un agente.
+
 `./tv/compilar.sh` (con Docker y Node) crea `tv/out/bingo-tv.apk`: el bingo dentro de la tele, siempre en automático y sin móviles, servidor ni internet. Se juega con cartones de papel.
 
 - OK pausa y sigue; con las flechas se cambia el ritmo, se abre una partida nueva o el sonido y la voz.
