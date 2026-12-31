@@ -1,6 +1,7 @@
 // Bombo 3D, bolas con física propia y la bola que sale, crece y vuela a su casilla.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { T, COLORS, colorOf, ambiguous } from '../public/timing.js';
 
 const FOV = 28, CAM_Z = 20;
@@ -12,7 +13,7 @@ const outBack = (x) => 1 + 2.2 * (x - 1) ** 3 + 1.2 * (x - 1) ** 2;
 const inOut = (x) => (x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2);
 const mix = (a, b, t) => a + (b - a) * t;
 
-function ballTexture(n, color, w, aniso) {
+function ballCanvas(n, color, w) {
   const c = document.createElement('canvas');
   c.width = w; c.height = w / 2;
   const g = c.getContext('2d'), h = c.height;
@@ -27,15 +28,22 @@ function ballTexture(n, color, w, aniso) {
     g.fillText(s, x, y);
     if (ambiguous(n)) g.fillRect(x - m.width * 0.36, y + h * 0.022, m.width * 0.72, h * 0.018);
   }
-  const t = new THREE.CanvasTexture(c);
+  return c;
+}
+function ballTexture(n, color, w, aniso) {
+  const t = new THREE.CanvasTexture(ballCanvas(n, color, w));
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso;
   return t;
 }
 
 export function createScene(canvas, stage) {
-  const small = matchMedia('(pointer: coarse)').matches;
-  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, small ? 1.75 : 2));
+  const tele = Boolean(window.bingoTele); // las teles tienen una gráfica modesta: sin reflejos ni sombras y a 720 líneas
+  const small = tele || matchMedia('(pointer: coarse)').matches;
+  const shiny = ({ metalness = 0, roughness = 1, clearcoat, clearcoatRoughness, ...o }) => new THREE.MeshPhongMaterial({ ...o, shininess: 90 * (1 - roughness), specular: metalness > 0.5 ? '#c79a4a' : '#5a5a5a' });
+  const Standard = tele ? shiny : (o) => new THREE.MeshStandardMaterial(o);
+  const Physical = tele ? shiny : (o) => new THREE.MeshPhysicalMaterial(o);
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: !tele, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(tele ? Math.min(devicePixelRatio || 1, 1280 / innerWidth) : Math.min(devicePixelRatio || 1, small ? 1.75 : 2));
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.shadowMap.enabled = !small;
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -43,9 +51,12 @@ export function createScene(canvas, stage) {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(FOV, 1, 1, 60);
   camera.position.z = CAM_Z;
-  const pm = new THREE.PMREMGenerator(renderer);
-  scene.environment = pm.fromScene(new RoomEnvironment(), 0.03).texture;
-  scene.environmentIntensity = 0.55;
+  if (tele) scene.add(new THREE.HemisphereLight('#fff6e4', '#3a5a58', 1.5));
+  else {
+    const pm = new THREE.PMREMGenerator(renderer);
+    scene.environment = pm.fromScene(new RoomEnvironment(), 0.03).texture;
+    scene.environmentIntensity = 0.55;
+  }
   const key = new THREE.DirectionalLight('#ffe2b0', 2.6);
   const rim = new THREE.DirectionalLight('#ffd2b8', 0.9);
   scene.add(key, key.target, rim, rim.target);
@@ -63,18 +74,19 @@ export function createScene(canvas, stage) {
 
   /* ---------- bombo ---------- */
   const rig = new THREE.Group(); scene.add(rig);
-  const gold = new THREE.MeshStandardMaterial({ color: '#e9b44c', metalness: 1, roughness: 0.22 });
-  const lacquer = new THREE.MeshStandardMaterial({ color: '#b3261a', roughness: 0.28, metalness: 0.05 });
+  const gold = Standard({ color: '#e9b44c', metalness: 1, roughness: 0.22 });
+  const lacquer = Standard({ color: '#b3261a', roughness: 0.28, metalness: 0.05 });
   const add = (parent, geo, mat, x = 0, y = 0, z = 0) => {
     const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = !small; parent.add(m); return m;
   };
   const cage = new THREE.Group(); rig.add(cage);
+  const ringCut = tele ? [5, 56] : [8, 96];
   for (let i = 0; i < 9; i++) { // meridianos: pasan por el eje horizontal
-    const m = add(cage, new THREE.TorusGeometry(1.015, 0.0095, 8, 96), gold);
+    const m = add(cage, new THREE.TorusGeometry(1.015, 0.0095, ...ringCut), gold);
     m.rotation.x = (i / 9) * Math.PI;
   }
   for (const x of [-0.82, -0.45, 0, 0.45, 0.82]) {
-    const m = add(cage, new THREE.TorusGeometry(Math.sqrt(1.03 - x * x), x ? 0.0095 : 0.017, 8, 96), gold, x);
+    const m = add(cage, new THREE.TorusGeometry(Math.sqrt(1.03 - x * x), x ? 0.0095 : 0.017, ...ringCut), gold, x);
     m.rotation.y = Math.PI / 2;
   }
   for (const s of [-1, 1]) {
@@ -87,7 +99,7 @@ export function createScene(canvas, stage) {
   const arm = add(cage, new THREE.CylinderGeometry(0.028, 0.028, 0.5, 16), gold, 1.36, 0.23);
   arm.castShadow = false;
   const grip = add(cage, new THREE.CapsuleGeometry(0.06, 0.16, 8, 20), lacquer, 1.47, 0.46); grip.rotation.z = Math.PI / 2;
-  const glass = add(rig, new THREE.SphereGeometry(1.0, 48, 32), new THREE.MeshPhysicalMaterial({
+  const glass = add(rig, new THREE.SphereGeometry(1.0, 48, 32), Physical({
     color: '#dff5ef', transparent: true, opacity: 0.09, roughness: 0.03, clearcoat: 1, depthWrite: false,
   }));
   glass.castShadow = glass.receiveShadow = false; glass.renderOrder = 3;
@@ -95,26 +107,63 @@ export function createScene(canvas, stage) {
   const trim = add(rig, new THREE.TorusGeometry(1.37, 0.025, 12, 96), gold, 0, -1.52); trim.rotation.x = Math.PI / 2; trim.scale.y = 0.62;
   const exitPath = new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, -1.0, 0.12), new THREE.Vector3(0, -1.36, 0.2), new THREE.Vector3(0, -1.4, 0.72));
   let chute = null;
+  // En la tele cada pieza suelta cuesta: las del mismo material se funden en una
+  if (tele) for (const group of [cage, rig]) {
+    for (const mat of [gold, lacquer]) {
+      const parts = group.children.filter((m) => m.material === mat);
+      if (parts.length < 2) continue;
+      const one = new THREE.Mesh(mergeGeometries(parts.map((m) => { m.updateMatrix(); return m.geometry.applyMatrix4(m.matrix); })), mat);
+      parts.forEach((m) => { group.remove(m); m.geometry.dispose(); });
+      group.add(one);
+    }
+  }
+  // Y todas las bolas se dibujan de una vez, con sus números en una sola lámina
+  let pack = null;
+  function packBalls(total) {
+    if (pack) { rig.remove(pack); pack.geometry.dispose(); pack.material.map.dispose(); pack.material.dispose(); pack.dispose(); }
+    const rows = Math.ceil(total / 10), c = document.createElement('canvas'); c.width = 2560; c.height = rows * 128;
+    const g = c.getContext('2d'), at = new Float32Array(total * 2);
+    for (let i = 0; i < total; i++) {
+      const x = i % 10, y = Math.floor(i / 10);
+      g.drawImage(ballCanvas(lo + i, colorOf(lo + i, lo), 256), x * 256, y * 128);
+      at[i * 2] = x; at[i * 2 + 1] = rows - 1 - y;
+    }
+    const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 2;
+    const mat = Standard({ map, roughness: 0.24 });
+    mat.onBeforeCompile = (sh) => {
+      sh.vertexShader = `attribute vec2 spot;\n${sh.vertexShader}`.replace('#include <uv_vertex>', `#include <uv_vertex>\n vMapUv = (uv + spot) / vec2(10.0, ${rows}.0);`);
+    };
+    mat.customProgramCacheKey = () => `bolas${rows}`;
+    const ball = new THREE.SphereGeometry(r, 18, 12); ball.setAttribute('spot', new THREE.InstancedBufferAttribute(at, 2));
+    pack = new THREE.InstancedMesh(ball, mat, total); pack.frustumCulled = false; rig.add(pack);
+  }
+  const NONE = new THREE.Matrix4().makeScale(0, 0, 0), POSE = new THREE.Matrix4(), ONE = new THREE.Vector3(1, 1, 1);
+  function drawPack() {
+    for (let i = 0; i < pack.count; i++) pack.setMatrixAt(i, NONE);
+    for (const b of balls) if (b.wait <= 0) pack.setMatrixAt(b.n - lo, POSE.compose(b.p, b.mesh.quaternion, ONE));
+    pack.instanceMatrix.needsUpdate = true;
+  }
 
   /* ---------- bolas ---------- */
   let balls = [], r = 0.13, geo = null, lo = 0;
-  function dispose(b) { rig.remove(b.mesh); b.mesh.material.map.dispose(); b.mesh.material.dispose(); }
+  function dispose(b) { if (tele) return; rig.remove(b.mesh); b.mesh.material.map.dispose(); b.mesh.material.dispose(); }
   function makeBall(n) {
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: ballTexture(n, colorOf(n, lo), 256, aniso), roughness: 0.24 }));
+    const mesh = tele ? new THREE.Object3D() : new THREE.Mesh(geo, Standard({ map: ballTexture(n, colorOf(n, lo), 256, aniso), roughness: 0.24 }));
     mesh.castShadow = mesh.receiveShadow = !small;
     mesh.quaternion.random();
-    rig.add(mesh);
+    if (!tele) rig.add(mesh);
     const p = new THREE.Vector3().randomDirection().multiplyScalar(Math.random() * 0.75);
     return { n, mesh, p, v: new THREE.Vector3(), w: new THREE.Vector3(), wait: 0 };
   }
   function setBalls(numbers, total, min) {
     const nr = Math.min(0.17, Math.cbrt(0.21 / total));
-    if (nr !== r || min !== lo || !geo) {
+    if (nr !== r || (tele && pack?.count !== total) || min !== lo || !geo) {
       balls.forEach(dispose); balls = [];
       r = nr; lo = min; geo?.dispose();
       geo = new THREE.SphereGeometry(r, 28, 18);
+      if (tele) packBalls(total);
       if (chute) { rig.remove(chute); chute.geometry.dispose(); }
-      chute = add(rig, new THREE.TubeGeometry(exitPath, 24, r * 1.18, 24), new THREE.MeshStandardMaterial({ color: '#e9b44c', metalness: 1, roughness: 0.25, side: THREE.DoubleSide }));
+      chute = add(rig, new THREE.TubeGeometry(exitPath, 24, r * 1.18, 24), Standard({ color: '#e9b44c', metalness: 1, roughness: 0.25, side: THREE.DoubleSide }));
     }
     const want = new Set(numbers);
     balls = balls.filter((b) => want.has(b.n) || (dispose(b), false));
@@ -213,8 +262,18 @@ export function createScene(canvas, stage) {
     ring.material.opacity = (1 - k) * 0.9;
   }
   let hero = null;
+  // En la tele la bola grande es siempre la misma, ya preparada: solo cambia su número
+  let star = null;
+  if (tele) {
+    star = new THREE.Mesh(heroGeo, Physical({ map: ballTexture(0, COLORS[0], 1024, aniso), roughness: 0.2 }));
+    star.position.z = -40; scene.add(star);
+    for (const m of [dim, rays, ring]) m.visible = true;
+    renderer.compile(scene, camera); renderer.initTexture(star.material.map); renderer.initTexture(rays.material.map);
+    for (const m of [star, dim, rays, ring]) m.visible = false;
+  }
   function endHero() {
     if (!hero) return;
+    if (star) { star.visible = false; hero = null; dim.visible = rays.visible = false; return; }
     scene.remove(hero.mesh); hero.mesh.material.map.dispose(); hero.mesh.material.dispose();
     hero = null; dim.visible = rays.visible = false;
   }
@@ -225,7 +284,12 @@ export function createScene(canvas, stage) {
     const i = balls.findIndex((b) => b.n === n);
     const from = i >= 0 ? balls[i].p.clone() : new THREE.Vector3(0, -0.8, 0);
     if (i >= 0) { dispose(balls[i]); balls.splice(i, 1); }
-    const mesh = new THREE.Mesh(heroGeo, new THREE.MeshPhysicalMaterial({ map: ballTexture(n, colorOf(n, lo), 1024, aniso), roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.08 }));
+    if (star) {
+      star.material.map.image = ballCanvas(n, colorOf(n, lo), 1024); star.material.map.needsUpdate = true; star.visible = true;
+      hero = { n, mesh: star, from, target, t0: performance.now(), popped: false };
+      return;
+    }
+    const mesh = new THREE.Mesh(heroGeo, Physical({ map: ballTexture(n, colorOf(n, lo), 1024, aniso), roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.08 }));
     scene.add(mesh);
     hero = { n, mesh, from, target, t0: performance.now(), popped: false };
   }
@@ -265,7 +329,7 @@ export function createScene(canvas, stage) {
       glow = 1;
     } else {
       const k = clamp01((t - T.exit - T.grow - T.hold) / T.fly), e = inOut(k);
-      const to = h.target?.();
+      const to = tele ? (h.to ??= h.target?.()) : h.target?.();
       if (k >= 1 || !to) { endHero(); return; }
       const z = mix(HERO_Z, 6.5, e);
       place(m.position, mix(cx, to.x, e), mix(cy, to.y, e) - Math.sin(k * Math.PI) * H * 0.1, z);
@@ -371,7 +435,7 @@ export function createScene(canvas, stage) {
     requestAnimationFrame(frame);
     const busy = now < shuffleEnd || hero || now < rain || active;
     // En reposo va a ~30 imágenes por segundo: menos calor y batería en partidas largas.
-    if (!busy && now - last < 30) return;
+    if (!busy && !tele && now - last < 30) return;
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     const wild = now < shuffleEnd;
     spin += ((wild ? 6 : now < whirlEnd ? 3.2 : spinTo) - spin) * Math.min(1, dt * (wild ? 4 : 1.8));
@@ -379,10 +443,11 @@ export function createScene(canvas, stage) {
     for (const b of balls) if (b.wait > 0) b.wait -= dt;
     live = balls.filter((b) => b.wait <= 0);
     acc += dt;
-    const h = 1 / 150;
+    const h = tele ? 1 / 90 : 1 / 150;
     for (let k = 0; acc >= h && k < 8; k++) { step(h, wild); acc -= h; }
     if (acc > h) acc = 0;
     for (const b of balls) { b.mesh.position.copy(b.p); b.mesh.visible = b.wait <= 0; }
+    if (pack) drawPack();
     if (moving) layout();
     // El bombo se acerca mientras baraja: crece la tensión.
     zoom += ((wild ? 1.07 : 1) - zoom) * Math.min(1, dt * 2.5);

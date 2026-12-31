@@ -43,6 +43,14 @@ El rango (última bola de 15 a 200, empezando en 0 o en 1) y el ritmo se cambian
 
 Pon un `BINGO_PIN` y usa un proxy con HTTPS que permita WebSocket. Con HTTPS, además, el móvil mantiene la pantalla encendida durante la partida.
 
+## App para Android TV y Google TV
+
+`./tv/compilar.sh` (con Docker y Node) crea `tv/out/bingo-tv.apk`: el bingo dentro de la tele, siempre en automático y sin móviles, servidor ni internet. Se juega con cartones de papel.
+
+- OK pausa y sigue; con las flechas se cambia el ritmo, se abre una partida nueva o el sonido y la voz.
+- Atrás pausa la partida y, si ya está parada, sale. La partida se guarda.
+- Se instala con `adb install -r tv/out/bingo-tv.apk`. Guarda `tv/out/firma.jks`: sin esa clave habría que desinstalar la app para actualizarla.
+
 ## Voz
 
 Lee con la voz española del dispositivo. Si no tiene ninguna, usa una más robótica incluida en el servidor. Se elige en «Sonido y voz».

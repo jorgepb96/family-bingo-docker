@@ -248,7 +248,7 @@ const on = {
   ball({ n }) {
     clearShow();
     flying = n;
-    cellOf(n)?.scrollIntoView({ block: 'nearest' });
+    if (!window.bingoTele) cellOf(n)?.scrollIntoView({ block: 'nearest' });
     sfx.reveal(T.exit / 1000);
     sfx.whoosh((T.exit + T.grow + T.hold) / 1000);
     sfx.land(LAND / 1000);
@@ -334,6 +334,8 @@ if (!/^[a-f0-9]{32}$/.test(token)) {
   store.set('token', token);
 }
 function connect() {
+  // La app de la tele lleva la partida dentro
+  if (window.bingoLocal) { ws = window.bingoLocal(({ t, ...m }) => on[t]?.(m)); return; }
   const url = new URL('ws', location.href.replace(/[^/]*([?#].*)?$/, ''));
   url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const sock = ws = new WebSocket(url);
