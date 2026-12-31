@@ -94,6 +94,10 @@ async function start3d() {
     scene = flatScene();
   }
   if (S) { ballsKey = ''; render(); }
+  // La app de la tele no descubre la portada hasta que todo el 3D está listo (sin esperas a mitad de partida)
+  await Promise.race([scene?.ready, new Promise((r) => setTimeout(r, 6000))]);
+  performance.mark?.('listo');
+  window.BingoApp?.listo?.();
 }
 
 /* ---------- pintar el estado ---------- */

@@ -8,6 +8,8 @@ python3 -c "
 from fontTools.ttLib import TTFont
 f=TTFont('public/vendor/bowlby.woff2'); f.flavor=None; f.save('/usr/share/fonts/bingo/bowlby.ttf')"
 fc-cache -f
+# La portada nativa de la app usa la misma tipografía que la web
+cp /usr/share/fonts/bingo/bowlby.ttf "$W/assets/www/vendor/bowlby.ttf"
 rsvg-convert -w 640 -h 360 tv/banner.svg -o "$W/res/drawable-xhdpi/banner.png"
 sed 's/Arial Black/Bowlby One/' public/icon.svg | rsvg-convert -w 192 -h 192 -o "$W/res/drawable-xhdpi/icon.png"
 aapt package ${DEPURAR:+--debug-mode} -f -m -J "$W/gen" -S "$W/res" -M tv/AndroidManifest.xml -I "$JAR" -A "$W/assets" -F "$W/base.apk"

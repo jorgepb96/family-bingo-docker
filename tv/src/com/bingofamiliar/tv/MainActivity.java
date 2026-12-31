@@ -2,8 +2,13 @@ package com.bingofamiliar.tv;
 
 import android.app.Activity;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
@@ -14,6 +19,9 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 
@@ -23,10 +31,28 @@ public class MainActivity extends Activity {
     private static final String HOME = "appassets.androidplatform.net";
     private WebView web;
     private Voice voice;
+    private View splash;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // Primero se enseña la portada de la app: crear el WebView tarda segundos en esta tele
+        root = new FrameLayout(this);
+        splash = buildSplash();
+        root.addView(splash, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+        // Cuando ya se ha pintado la splash, se prepara el WebView por debajo
+        root.postDelayed(new Runnable() { @Override public void run() { startWeb(); } }, 120);
+        // Si la página no avisa por lo que sea, la portada no se queda tapada para siempre
+        new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+            @Override public void run() { hideSplash(); }
+        }, 25000);
+    }
+
+    private FrameLayout root;
+
+    private void startWeb() {
+        if (web != null) return;
         web = new WebView(this);
         web.setBackgroundColor(Color.rgb(8, 38, 42));
         WebSettings s = web.getSettings();
@@ -40,7 +66,7 @@ public class MainActivity extends Activity {
         s.setAllowContentAccess(false);
         voice = new Voice(web);
         web.addJavascriptInterface(voice, "BingoVoz");
-        web.addJavascriptInterface(new Exit(), "BingoApp");
+        web.addJavascriptInterface(new App(), "BingoApp");
         web.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
                 Uri u = r.getUrl();
@@ -51,12 +77,66 @@ public class MainActivity extends Activity {
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v, String url) { return !HOME.equals(Uri.parse(url).getHost()); }
         });
-        setContentView(web);
+        root.addView(web, 0, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         web.loadUrl("https://" + HOME + "/");
         web.requestFocus();
     }
 
-    private class Exit {
+    private View buildSplash() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setBackgroundColor(Color.rgb(8, 38, 42));
+        box.setClickable(true);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        Typeface face = Typeface.DEFAULT_BOLD;
+        try { face = Typeface.createFromAsset(getAssets(), "www/vendor/bowlby.ttf"); } catch (Exception e) { /* la de antes */ }
+        int[] colors = {0xFFE23D2A, 0xFFF2A71B, 0xFF179A8E, 0xFFE8628F, 0xFF2F62C9};
+        String word = "BINGO";
+        int size = dp(104);
+        for (int i = 0; i < word.length(); i++) {
+            TextView t = new TextView(this);
+            t.setText(String.valueOf(word.charAt(i)));
+            t.setTextColor(0xFFFFF3DA);
+            t.setTypeface(face);
+            t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size * 0.62f);
+            t.setGravity(Gravity.CENTER);
+            GradientDrawable ball = new GradientDrawable();
+            ball.setShape(GradientDrawable.OVAL);
+            ball.setColor(colors[i]);
+            t.setBackground(ball);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
+            lp.setMargins(dp(7), 0, dp(7), 0);
+            row.addView(t, lp);
+        }
+        box.addView(row);
+        TextView wait = new TextView(this);
+        wait.setText("Preparando el bombo…");
+        wait.setTextColor(0xFFA9C9C0);
+        wait.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 20);
+        LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        wl.setMargins(0, dp(34), 0, 0);
+        box.addView(wait, wl);
+        return box;
+    }
+
+    private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+    private void hideSplash() {
+        if (splash == null) return;
+        final View s = splash;
+        splash = null;
+        s.animate().alpha(0f).setDuration(250).withEndAction(new Runnable() {
+            @Override public void run() { s.setVisibility(View.GONE); }
+        }).start();
+    }
+
+    private class App {
+        // La página avisa cuando ya está pintada y el 3D compilado
+        @JavascriptInterface public void listo() {
+            runOnUiThread(new Runnable() { @Override public void run() { hideSplash(); } });
+        }
         @JavascriptInterface public void salir() {
             runOnUiThread(new Runnable() { @Override public void run() { finish(); } });
         }
@@ -78,6 +158,7 @@ public class MainActivity extends Activity {
     @Override public boolean onKeyUp(int code, KeyEvent e) {
         if (code != KeyEvent.KEYCODE_BACK) return super.onKeyUp(code, e);
         if (e.isCanceled()) return true;
+        if (web == null) { finish(); return true; }
         web.evaluateJavascript("!!(window.bingoAtras&&bingoAtras())", new ValueCallback<String>() {
             @Override public void onReceiveValue(String used) { if (!"true".equals(used)) finish(); }
         });
@@ -92,10 +173,16 @@ public class MainActivity extends Activity {
     // Al salir a otra app la partida se queda en pausa, para no perder bolas
     @Override protected void onPause() {
         super.onPause();
-        web.evaluateJavascript("window.bingoFuera&&bingoFuera()", null);
-        voice.stop();
-        web.onPause();
+        if (web != null) {
+            web.evaluateJavascript("window.bingoFuera&&bingoFuera()", null);
+            voice.stop();
+            web.onPause();
+        }
     }
-    @Override protected void onResume() { super.onResume(); web.onResume(); }
-    @Override protected void onDestroy() { voice.close(); web.destroy(); super.onDestroy(); }
+    @Override protected void onResume() { super.onResume(); if (web != null) web.onResume(); }
+    @Override protected void onDestroy() {
+        if (voice != null) voice.close();
+        if (web != null) web.destroy();
+        super.onDestroy();
+    }
 }

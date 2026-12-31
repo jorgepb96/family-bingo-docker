@@ -21,6 +21,7 @@ class Voice {
     private final WebView web;
     private final TextToSpeech tts;
     private volatile String list = "[]";
+    private volatile boolean ready = false;
     private String chosen = "";
     // Hablar con el motor de voz tarda: en su propio hilo no frena la imagen
     private final HandlerThread thread = new HandlerThread("voz");
@@ -68,6 +69,7 @@ class Voice {
             }
         } catch (JSONException e) { return; }
         list = out.toString();
+        ready = true;
         run("window.bingoVozLista&&bingoVozLista()");
     }
 
@@ -82,6 +84,10 @@ class Voice {
         queue.post(new Runnable() { @Override public void run() { say(text, id, name, rate, volume); } });
     }
     private void say(String text, String id, String name, float rate, float volume) {
+        // Si la frase llega antes de que el motor esté listo, se espera un poco en vez de perderla
+        for (long until = System.currentTimeMillis() + 2500; !ready && System.currentTimeMillis() < until; ) {
+            try { Thread.sleep(40); } catch (InterruptedException e) { return; }
+        }
         if (!name.equals(chosen) && tts.getVoices() != null) {
             for (android.speech.tts.Voice v : tts.getVoices()) if (v.getName().equals(name)) { tts.setVoice(v); chosen = name; }
         }

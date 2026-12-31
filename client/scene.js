@@ -13,21 +13,26 @@ const outBack = (x) => 1 + 2.2 * (x - 1) ** 3 + 1.2 * (x - 1) ** 2;
 const inOut = (x) => (x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2);
 const mix = (a, b, t) => a + (b - a) * t;
 
-function ballCanvas(n, color, w) {
-  const c = document.createElement('canvas');
-  c.width = w; c.height = w / 2;
-  const g = c.getContext('2d'), h = c.height;
-  g.fillStyle = color; g.fillRect(0, 0, w, h);
-  for (const x of [w * 0.25, w * 0.75]) {
-    g.fillStyle = CREAM; g.beginPath(); g.arc(x, h / 2, h * 0.275, 0, 7); g.fill();
-    g.strokeStyle = INK; g.lineWidth = h * 0.012; g.beginPath(); g.arc(x, h / 2, h * 0.25, 0, 7); g.stroke();
+// Pinta la textura de una bola (número arriba y abajo) dentro del rectángulo indicado.
+function paintBall(g, x0, y0, w, n, color) {
+  const h = w / 2;
+  g.fillStyle = color; g.fillRect(x0, y0, w, h);
+  for (const cx of [x0 + w * 0.25, x0 + w * 0.75]) {
+    const cy = y0 + h / 2;
+    g.fillStyle = CREAM; g.beginPath(); g.arc(cx, cy, h * 0.275, 0, 7); g.fill();
+    g.strokeStyle = INK; g.lineWidth = h * 0.012; g.beginPath(); g.arc(cx, cy, h * 0.25, 0, 7); g.stroke();
     const s = String(n), size = h * (s.length > 2 ? 0.2 : s.length > 1 ? 0.27 : 0.33);
     g.fillStyle = INK; g.font = `400 ${size}px "Bowlby One", "Arial Black", sans-serif`;
     g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-    const m = g.measureText(s), up = m.actualBoundingBoxAscent, y = h / 2 + up / 2;
-    g.fillText(s, x, y);
-    if (ambiguous(n)) g.fillRect(x - m.width * 0.36, y + h * 0.022, m.width * 0.72, h * 0.018);
+    const m = g.measureText(s), up = m.actualBoundingBoxAscent, y = cy + up / 2;
+    g.fillText(s, cx, y);
+    if (ambiguous(n)) g.fillRect(cx - m.width * 0.36, y + h * 0.022, m.width * 0.72, h * 0.018);
   }
+}
+function ballCanvas(n, color, w) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = w / 2;
+  paintBall(c.getContext('2d'), 0, 0, w, n, color);
   return c;
 }
 function ballTexture(n, color, w, aniso) {
@@ -125,7 +130,7 @@ export function createScene(canvas, stage) {
     const g = c.getContext('2d'), at = new Float32Array(total * 2);
     for (let i = 0; i < total; i++) {
       const x = i % 10, y = Math.floor(i / 10);
-      g.drawImage(ballCanvas(lo + i, colorOf(lo + i, lo), 256), x * 256, y * 128);
+      paintBall(g, x * 256, y * 128, 256, lo + i, colorOf(lo + i, lo));
       at[i * 2] = x; at[i * 2 + 1] = rows - 1 - y;
     }
     const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 2;
@@ -155,6 +160,13 @@ export function createScene(canvas, stage) {
     const p = new THREE.Vector3().randomDirection().multiplyScalar(Math.random() * 0.75);
     return { n, mesh, p, v: new THREE.Vector3(), w: new THREE.Vector3(), wait: 0 };
   }
+  // En la tele los shaders se compilan de forma asíncrona; hay que esperarlos antes de jugar,
+  // porque si no la primera bola (y el contador) se quedan colgados varios segundos al dibujarlos.
+  let warm = null;
+  function startWarm() {
+    if (!tele || warm) return;
+    warm = renderer.compileAsync(scene, camera).catch(() => {});
+  }
   function setBalls(numbers, total, min) {
     const nr = Math.min(0.17, Math.cbrt(0.21 / total));
     if (nr !== r || (tele && pack?.count !== total) || min !== lo || !geo) {
@@ -163,13 +175,15 @@ export function createScene(canvas, stage) {
       geo = new THREE.SphereGeometry(r, 28, 18);
       if (tele) packBalls(total);
       if (chute) { rig.remove(chute); chute.geometry.dispose(); }
-      chute = add(rig, new THREE.TubeGeometry(exitPath, 24, r * 1.18, 24), Standard({ color: '#e9b44c', metalness: 1, roughness: 0.25, side: THREE.DoubleSide }));
+      chute = add(rig, new THREE.TubeGeometry(exitPath, 24, r * 1.18, 24), Standard({ color: '#e9b44c', metalness: 1, roughness: 0.25 }));
+      warm = null; startWarm(); // el bombo nuevo trae su propio programa de shader
     }
     const want = new Set(numbers);
     balls = balls.filter((b) => want.has(b.n) || (dispose(b), false));
     const have = new Set(balls.map((b) => b.n));
     for (const n of numbers) if (!have.has(n)) balls.push(makeBall(n));
     canvas.dataset.balls = balls.length;
+    startWarm();
   }
 
   // Vacía el bombo y deja caer las bolas en cascada.
@@ -465,6 +479,7 @@ export function createScene(canvas, stage) {
 
   return {
     setBalls, reveal, celebrate, burst, pour, moveTo, shock,
+    get ready() { return warm || Promise.resolve(); },
     whirl(ms) { whirlEnd = performance.now() + ms; },
     shuffle(ms) { endHero(); shuffleEnd = performance.now() + ms; },
     setAuto(on) { spinTo = on ? 0.75 : 0.2; },
