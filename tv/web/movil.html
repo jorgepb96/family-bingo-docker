@@ -17,6 +17,7 @@
 <form class="entrada" id="entrada">
   <h1 class="marquee" aria-label="Bingo"><i>B</i><i>I</i><i>N</i><i>G</i><i>O</i></h1>
   <div class="boleto">
+    <p class="aviso" id="money" hidden></p>
     <p class="aviso" id="late" hidden>La partida ya está en marcha. Coge sitio y juegas la siguiente.</p>
     <label for="name">Tu nombre</label>
     <input id="name" type="text" maxlength="14" autocomplete="nickname" enterkeyhint="go" placeholder="Pepa" required>
@@ -45,6 +46,7 @@
   </nav>
   <main>
     <section data-panel="cartones">
+      <div class="cuentas" id="bills" hidden></div>
       <div class="hola"><h2 id="hello"></h2><p id="helloText"></p></div>
       <div id="cards"></div>
       <p class="papel" id="paper" hidden></p>
@@ -53,7 +55,10 @@
     <section data-panel="tablero"><div class="board" id="board"></div></section>
     <section data-panel="sala">
       <h3 id="crowdTitle"></h3><ul id="crowd"></ul>
+      <p class="bote" id="pot" hidden></p>
       <div id="rules" class="ajustes"></div>
+      <form class="otra" id="other" hidden><label for="amount">Otra cantidad, en euros</label><div><input id="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0,25"><button>Poner</button></div></form>
+      <button type="button" id="settle" hidden>Terminar la tanda</button>
       <p id="rulesText"></p>
       <button type="button" class="quiet" id="leave">Salir de la sala</button>
     </section>

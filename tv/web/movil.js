@@ -2,6 +2,7 @@
 import NoSleep from 'nosleep.js';
 import { T, LAND, COLORS, colorOf, ambiguous } from '../../public/timing.js';
 import { INTERVALS, RANGES } from './rangos.js';
+import { BETS, MAX_BET, euros } from './bote.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls = '', text) => { const e = document.createElement(tag); e.className = cls; if (text !== undefined) e.textContent = text; return e; };
@@ -50,7 +51,7 @@ const land = () => { flight.forEach(clearTimeout); flight = []; hidden = null; }
 const later = (ms, fn) => flight.push(setTimeout(fn, ms));
 
 const on = {
-  hola(m) { if (!inside) { view('entrada'); $('late').hidden = !m.late; } },
+  hola(m) { if (!inside) { view('entrada'); $('late').hidden = !m.late; $('money').hidden = !m.bet; text($('money'), m.bet ? `Se juega con dinero: ${euros(m.bet)} por cartón.` : ''); } },
   state(m) {
     S = m; inside = true; store.set('dentro', true);
     nextAt = m.nextIn === null ? null : performance.now() + m.nextIn;
@@ -173,7 +174,7 @@ function drawCrowd() {
   }));
 }
 /* ajustes de quien dirige */
-const GROUPS = [['marks', '¿Quién sella los cartones?', [['auto', 'Se sellan solos'], ['manual', 'Cada uno los suyos']]], ['max', 'Última bola', RANGES], ['min', 'Primera bola', [0, 1]], ['interval', 'Segundos entre bolas', INTERVALS]];
+const GROUPS = [['marks', '¿Quién sella los cartones?', [['auto', 'Se sellan solos'], ['manual', 'Cada uno los suyos']]], ['max', 'Última bola', RANGES], ['min', 'Primera bola', [0, 1]], ['interval', 'Segundos entre bolas', INTERVALS], ['bet', 'Apuesta por cartón', BETS.map((n) => [n, n ? euros(n) : 'Sin dinero'])]];
 $('rules').append(...GROUPS.map(([key, title, list]) => {
   const box = el('section'), seg = el('div', 'seg'); box.dataset.key = key;
   seg.append(...list.map((x) => { const [v, label] = Array.isArray(x) ? x : [x, x], b = el('button', '', label); b.type = 'button'; b.dataset.v = v; b.onclick = () => tell('set', { [key]: v }); return b; }));
@@ -186,7 +187,26 @@ function drawRules() {
     box.hidden = box.dataset.key !== 'interval' && (S.stage === 'juego' || S.begun);
     for (const b of box.querySelectorAll('button')) b.setAttribute('aria-pressed', String(S[box.dataset.key]) === b.dataset.v);
   }
+  $('rules').lastElementChild.querySelectorAll('button').forEach((b) => { b.disabled = S.games > 0; });
+  $('other').hidden = !S.me.host || S.stage === 'juego' || S.begun || S.games > 0;
+  $('settle').hidden = !S.me.host || !S.canSettle;
+  $('pot').hidden = !S.bet;
+  if (S.bet) {
+    const locked = S.me.host && S.games > 0 && S.stage === 'espera' ? ' La apuesta no cambia hasta terminar la tanda.' : '';
+    $('pot').replaceChildren(el('b', '', euros(S.pot)), ` en el bote${S.games ? `, ${plural(S.games, 'partida', 'partidas')}` : ''}. Todos ponen ${euros(S.bet)} por cartón${S.stake ? `; tú, ${euros(S.stake)} por partida` : ''}. Se reparte al terminar la tanda: 80 % según bingos y 20 % según líneas.${locked}`);
+  }
   text($('rulesText'), `${S.me.host ? '' : `Bolas del ${S.min} al ${S.max}, cada ${S.interval} segundos. `}${S.marks === 'manual' ? 'Toca cada número en tu cartón cuando salga y canta tú la línea o el bingo.' : 'Tus números se sellan solos y el premio se canta solo.'}`);
+}
+let billsKey = 'null';
+function drawBills() {
+  const c = S.stage === 'espera' ? S.cuentas : null, key = JSON.stringify(c);
+  if (key === billsKey) return;
+  billsKey = key; $('bills').hidden = !c;
+  if (!c) return;
+  const row = (...x) => { const r = el('tr', x[3] ? 'gana' : ''); r.append(...x.slice(0, 3).map((t) => el('td', '', t))); return r; };
+  const table = el('table'); table.append(row('', 'Puso', 'Cobra'), ...c.people.map((p) => row(p.name, euros(p.paid), euros(p.won), p.won > 0)));
+  $('bills').replaceChildren(el('h2', '', `${euros(c.pot)} a repartir`), el('p', '', `Cuentas de la tanda, ${plural(c.games, 'partida', 'partidas')}.`), table);
+  document.querySelector('main').scrollTop = 0;
 }
 function status() {
   if (!S || S.stage !== 'juego') return;
@@ -205,7 +225,7 @@ setInterval(status, 200);
 const waiting = () => S.stage === 'juego' && !S.me.cards.length && S.me.want > 0;
 function render() {
   const playing = S.stage === 'juego', cards = S.me.cards.length, manual = S.marks === 'manual', host = S.people.find((p) => p.host);
-  paintMarks(drawCards()); drawBoard(); drawCrowd(); drawRules(); status();
+  paintMarks(drawCards()); drawBoard(); drawCrowd(); drawRules(); drawBills(); status();
   const list = out();
   if (!(S.phase === 'reveal' && hidden !== null)) showLast(list[list.length - 1]);
   const prev = list.slice(-6, -1).reverse();
@@ -248,6 +268,13 @@ document.querySelectorAll('[data-shout]').forEach((b) => { b.onclick = () => tel
 document.querySelectorAll('[data-ok]').forEach((b) => { b.onclick = () => tell('judge', { ok: Boolean(b.dataset.ok) }); });
 $('go').onclick = () => tell($('go').dataset.do);
 $('winClose').onclick = closeWin;
+$('other').onsubmit = (e) => {
+  e.preventDefault();
+  const typed = $('amount').value.trim().replace(',', '.'), bet = Math.round(Number(typed) * 100);
+  if (!/^\d+(\.\d{1,2})?$/.test(typed) || bet > MAX_BET) { toast(`Escribe una cantidad hasta ${euros(MAX_BET)}, por ejemplo 0,25.`); return; }
+  document.activeElement.blur(); if (tell('set', { bet })) $('amount').value = '';
+};
+$('settle').onclick = () => { const b = $('settle'), calm = () => { delete b.dataset.sure; b.textContent = 'Terminar la tanda'; }; if (b.dataset.sure) { calm(); tell('settle'); } else { b.dataset.sure = 1; b.textContent = '¿Seguro? Se reparte el bote'; setTimeout(calm, 4000); } };
 $('reroll').onclick = () => tell('cards', { count: S.me.want });
 $('leave').onclick = () => { const b = $('leave'); if (b.dataset.sure) { delete b.dataset.sure; b.textContent = 'Salir de la sala'; tell('leave'); } else { b.dataset.sure = 1; b.textContent = '¿Seguro? Pierdes tus cartones'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Salir de la sala'; }, 4000); } };
 function tab(name) { document.body.dataset.tab = name; document.querySelectorAll('[data-tab][role]').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === name)); document.querySelector('main').scrollTop = 0; if (S) drawBoard(); }

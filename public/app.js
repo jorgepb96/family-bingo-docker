@@ -127,6 +127,7 @@ async function curtain() {
   try {
     sfx.unlock(); await breathe();
     await Promise.race([scene.getReady?.(), new Promise((r) => setTimeout(r, 9000))]);
+    sfx.tape().catch(() => {}); // se graban solos por detrás: si alguno no llega a tiempo, suena en directo
     await rehearse();
     await steady();
   } catch (e) { console.warn('Preparación incompleta:', e); }

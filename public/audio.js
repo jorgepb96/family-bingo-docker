@@ -89,6 +89,28 @@ function brass(m, t, dur, gain = 0.09) {
   f.connect(g).connect(dry);
 }
 
+// Las fanfarrias son decenas de osciladores y filtros a la vez: una tele no llega a calcularlos en directo y el sonido
+// se corta. Allí se graban durante la portada y luego solo se reproduce una pista.
+const taped = {};
+export async function tape() {
+  if (!ctx || !light || !window.OfflineAudioContext) return;
+  const cost = {};
+  for (const [name, sec, make] of [['start', 1.3, start], ['line', 2.8, line], ['bingo', 7.6, bingo]]) {
+    if (taped[name]) continue;
+    const off = new OfflineAudioContext(1, Math.ceil(sec * ctx.sampleRate), ctx.sampleRate), real = ctx, out = dry, t = performance.now();
+    ctx = off; dry = off.destination;
+    try { make(); } finally { ctx = real; dry = out; }
+    taped[name] = await off.startRendering();
+    cost[name] = `${Math.round(performance.now() - t)} de ${sec * 1000}`;
+  }
+  console.info(`BINGO sonidos grabados, ms ${JSON.stringify(cost)}`);
+}
+function replay(name) {
+  if (!taped[name]) return false;
+  const s = ctx.createBufferSource(); s.buffer = taped[name]; s.connect(dry); s.start();
+  return true;
+}
+
 let live = [];
 export function stopShuffle() {
   if (!ctx) return;
@@ -142,13 +164,13 @@ export function hit() { // el número está en tu cartón
   bell(midi(83), t, 0.12, 0.5); bell(midi(88), t + 0.1, 0.14, 0.8);
 }
 export function line() {
-  if (!ctx) return;
+  if (!ctx || replay('line')) return;
   const t = ctx.currentTime;
   [[67, 0, 0.14], [72, 0.16, 0.14], [76, 0.32, 0.14], [79, 0.48, 0.6]].forEach(([m, d, l]) => { brass(m, t + d, l + 0.05); brass(m - 12, t + d, l + 0.05, 0.06); });
   applause(1.6, 0.5);
 }
 export function bingo() {
-  if (!ctx) return;
+  if (!ctx || replay('bingo')) return;
   const t = ctx.currentTime;
   const seq = [[67, 0, 0.14], [67, 0.16, 0.14], [67, 0.32, 0.14], [72, 0.48, 0.42], [67, 0.94, 0.2], [72, 1.18, 0.2], [76, 1.42, 0.2], [79, 1.66, 1.3]];
   for (const [m, d, l] of seq) { brass(m, t + d, l); brass(m - 5, t + d, l, 0.06); brass(m - 12, t + d, l, 0.07); }
@@ -158,9 +180,21 @@ export function bingo() {
 export function alert() { if (ctx) { const t = ctx.currentTime; [0, 0.18, 0.36].forEach((d) => bell(midi(81), t + d, 0.2, 0.5)); } }
 export function nope() { if (ctx) { const t = ctx.currentTime; brass(58, t, 0.25, 0.1); brass(52, t + 0.28, 0.6, 0.1); } }
 export function tap() { if (ctx) play(clacks[3], ctx.currentTime, 0.25, { rate: 0.9 }); }
+// Las mismas palmadas (ruido por un filtro de banda) sumadas a mano en una sola pista: cientos de nodos se reducen a uno
+function claps(sec) {
+  const rate = ctx.sampleRate, n = noise.getChannelData(0), size = Math.floor(rate * 0.022), b = ctx.createBuffer(1, Math.ceil(sec * rate) + size, rate), d = b.getChannelData(0);
+  for (let i = 0; i < sec * 28; i++) {
+    const t = Math.random() * sec, gain = rnd(0.02, 0.09) * Math.min(1, t * 3, (sec - t) * 1.2), at = Math.floor(t * rate), from = Math.floor(Math.random() * (n.length - size));
+    const w = (6.283185 * rnd(900, 2300)) / rate, a = Math.sin(w) / 3.2, a0 = 1 + a, c1 = (-2 * Math.cos(w)) / a0, c2 = (1 - a) / a0;
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (let k = 0; k < size; k++) { const x = n[from + k], y = (a / a0) * (x - x2) - c1 * y1 - c2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; d[at + k] += y * gain; }
+  }
+  return b;
+}
 function applause(sec, delay) {
   const t0 = ctx.currentTime + delay;
-  for (let i = 0; i < sec * (light ? 28 : 60); i++) {
+  if (light) { const s = ctx.createBufferSource(); s.buffer = claps(sec); s.connect(dry); s.start(t0); return; }
+  for (let i = 0; i < sec * 60; i++) {
     const t = Math.random() * sec;
     play(noise, t0 + t, rnd(0.02, 0.09) * Math.min(1, t * 3, (sec - t) * 1.2), { dur: 0.022, filter: ['bandpass', rnd(900, 2300), 1.6], pan: rnd(-0.9, 0.9) });
   }
@@ -178,7 +212,7 @@ export function count(last) { // cuenta atrás: 3, 2, 1
   bell(midi(last ? 79 : 72), t, 0.24, 0.6); tone(110, t, 0.22, 0.4, 'sine', 55);
 }
 export function start() {
-  if (!ctx) return;
+  if (!ctx || replay('start')) return;
   const t = ctx.currentTime;
   [[60, 0], [64, 0.12], [67, 0.24], [72, 0.36]].forEach(([m, d], i) => { brass(m, t + d, i === 3 ? 0.7 : 0.14); brass(m - 12, t + d, i === 3 ? 0.7 : 0.14, 0.05); });
 }

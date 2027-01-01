@@ -102,15 +102,30 @@ const before = await ana.js('document.getElementById("cards").textContent');
 await ana.go('Page.reload'); await ana.until('document.body.dataset.view==="juego" && document.querySelectorAll(".card").length===1'); assert.equal(await ana.js('document.getElementById("cards").textContent'), before);
 assert.ok(await ana.js('document.querySelectorAll("#cards .hit").length>0')); ok('al recargar se recuperan cartones y sellos');
 /* se cierra la app a media partida y se vuelve a abrir: se sigue con el mando */
-await sleep(700); await tv.go('Page.reload'); await sleep(1000); await tv.until('document.querySelector(".ticket canvas")'); await sleep(3500);
-for (const p of phones) await p.go('Page.reload'); // en la tele, cerrar la app corta a los móviles y vuelven solos
-await on('Seguir la partida', 'partida a medias'); await press(40); await on('Partida nueva', 'partida a medias, abajo'); await press(38); await on('Seguir la partida', 'partida a medias, arriba');
-await press(13); await tv.until('document.getElementById("door").hidden'); await on('Pausar', 'jugando'); await ana.until('document.body.dataset.view==="juego"'); await sleep(1500); ok('el mando sigue una partida a medias');
+if (!process.env.ENTERA) {
+  await sleep(700); await tv.go('Page.reload'); await sleep(1000); await tv.until('document.querySelector(".ticket canvas")'); await sleep(3500);
+  for (const p of phones) await p.go('Page.reload'); // en la tele, cerrar la app corta a los móviles y vuelven solos
+  await on('Seguir la partida', 'partida a medias'); await press(40); await on('Partida nueva', 'partida a medias, abajo'); await press(38); await on('Seguir la partida', 'partida a medias, arriba');
+  await press(13); await tv.until('document.getElementById("door").hidden'); await on('Pausar', 'jugando'); await ana.until('document.body.dataset.view==="juego"'); await sleep(1500); ok('el mando sigue una partida a medias');
+}
 await tv.js('bingoAtras()'); await sleep(400); await tv.photo('tv-9-menu'); await ana.until('document.getElementById("status").textContent==="En pausa" || document.getElementById("go").textContent==="Seguir" || document.getElementById("go").textContent==="Otra partida"'); ok('el menú de la tele pausa la partida en todos');
 await tv.js('[...document.querySelectorAll("#dlgMenu button")].find((x)=>/QR/.test(x.textContent)).click()'); await sleep(300); await tv.photo('tv-10-qr'); await tv.js('bingoAtras()');
 await tv.js('(()=>{const e=[...document.querySelectorAll("#dlgMenu button")].find((x)=>/Terminar/.test(x.textContent));e.click();e.click()})()');
 await ana.until('document.body.dataset.view==="espera"'); await sleep(2500); await tv.photo('tv-11-otra');
-await tv.js('[...document.querySelectorAll(".ticket button")].find((x)=>x.textContent==="Ajustes").click()'); await sleep(300); await tv.photo('tv-12-ajustes'); await tv.js('bingoAtras()');
+await tv.js('[...document.querySelectorAll(".ticket button")].find((x)=>x.textContent==="Ajustes").click()'); await sleep(300); await tv.photo('tv-12-ajustes'); assert.ok(await tv.js('(()=>{const d=document.getElementById("dlgRules");return d.scrollHeight<=d.clientHeight+1})()'), 'los ajustes no caben'); await tv.js('bingoAtras()');
 ok('se vuelve a la sala de espera con la misma gente');
+/* dinero: apuesta rara desde el móvil, una partida entera, y reparto desde la tele con el mando */
+if (process.env.DINERO) {
+  await ana.js("document.getElementById('amount').value='0,25'"); await ana.click('#other button'); await luis.until('/25 cént/.test(document.getElementById("pot").textContent)');
+  await ana.click('[data-key=marks] [data-v=auto]'); await ana.click('[data-key=max] [data-v="30"]'); await sleep(600);
+  await ana.fits('apuesta'); await ana.js('document.getElementById("pot").scrollIntoView()'); await ana.photo('movil-8-apuesta'); await tv.photo('tv-13-apuesta');
+  const nobody = await open(b.url, 390, 844, true); await nobody.until('!document.getElementById("money").hidden'); await nobody.photo('movil-9-aviso');
+  await ana.click('#go'); await tv.until('document.getElementById("door").hidden'); await sleep(6000); assert.equal(await tv.js('document.querySelector(".pot").textContent'), '2 € en el bote'); await tv.photo('tv-14-bote');
+  await tv.until('!document.getElementById("winSettle").hidden && !document.getElementById("win").hidden', 8 * 60000); await sleep(1500); await tv.photo('tv-15-gana');
+  await on('Otra partida', 'al ganar'); await press(39); await on('Terminar la tanda', 'al ganar, derecha'); await press(13); await press(13);
+  await tv.until('document.getElementById("dlgCuentas").open'); await sleep(900); await tv.photo('tv-16-cuentas'); await on('Hecho', 'cuentas');
+  await ana.until('!document.getElementById("bills").hidden'); await ana.fits('cuentas'); await ana.photo('movil-10-cuentas'); await press(13); await tv.until('!document.querySelector("dialog[open]")');
+  ok('se apuesta, se acumula el bote y se reparte al terminar la tanda');
+}
 assert.deepEqual(errors, []); ok('sin errores en ninguna página');
 quit(0);

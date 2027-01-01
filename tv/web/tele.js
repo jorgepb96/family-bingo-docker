@@ -3,6 +3,7 @@
 import QR from 'qrcode';
 import { INTERVALS, RANGES } from './rangos.js';
 import { Sala } from './sala.js';
+import { BETS, euros } from './bote.js';
 
 const $ = (id) => document.getElementById(id);
 const make = (tag, props, ...inside) => { const e = Object.assign(document.createElement(tag), props); e.append(...inside); return e; };
@@ -41,12 +42,22 @@ $('name').required = false; form.hidden = true;
 const enter = make('button', { type: 'button', id: 'btnEnter', className: 'primary' });
 const again = make('button', { type: 'button', textContent: 'Partida nueva' });
 const setup = make('button', { type: 'button', textContent: 'Ajustes' });
+// Terminar la tanda reparte el bote y no tiene vuelta atrás: se pide dos veces
+function settler(props) {
+  const b = make('button', { type: 'button', textContent: 'Terminar la tanda', hidden: true, ...props });
+  const calm = () => { delete b.dataset.sure; b.textContent = 'Terminar la tanda'; };
+  b.onclick = (e) => { e.stopPropagation(); if (b.dataset.sure === undefined) { b.dataset.sure = ''; b.textContent = '¿Seguro? Pulsa otra vez'; setTimeout(calm, 4000); return; } calm(); sala.settle(); };
+  return b;
+}
+const settle = settler(), settleWin = settler({ id: 'winSettle' });
+$('winNew').after(settleWin);
 const lead = make('p', { className: 'lead' }), crowd = make('ul', { className: 'crowd' }), code = make('div', { className: 'qr' });
+const pool = make('p', { className: 'pool', hidden: true }, make('b'), make('span'));
 const place = make('p', { className: 'place' }), sum = make('p', { className: 'sum' });
 const lobby = make('div', { className: 'lobby', id: 'lobby' },
   make('div', { className: 'welcome' }, form.querySelector('.marquee'), lead),
   $('doorStage'), crowd,
-  make('aside', { className: 'ticket' }, code, place, sum, enter, make('div', { className: 'pair' }, again, setup)));
+  make('aside', { className: 'ticket' }, code, place, sum, pool, enter, make('div', { className: 'pair' }, again, settle, setup)));
 $('door').append(lobby);
 enter.onclick = () => sala.begin();
 again.onclick = () => sala.again();
@@ -89,15 +100,19 @@ function paintLobby(people) {
     : host ? `Cuando estéis todos, ${host.name} empieza desde su móvil. También vale el mando.`
     : address ? 'Escanea el código con el móvil y coge tus cartones.' : 'Preparad los cartones de papel.');
   text(place, address ? address.replace('http://', '') : '');
-  text(sum, [people.length ? `${plural(people.length, 'jugador', 'jugadores')}, ${plural(cards, 'cartón', 'cartones')}` : '', `Bolas del ${game.min} al ${game.max}, cada ${game.interval} s`, people.length ? (game.marks === 'manual' ? 'Cada uno sella sus cartones' : 'Los cartones se sellan solos') : ''].filter(Boolean).join('\n'));
+  text(sum, [people.length ? `${plural(people.length, 'jugador', 'jugadores')}, ${plural(cards, 'cartón', 'cartones')}` : '', `Bolas del ${game.min} al ${game.max}, cada ${game.interval} s`, sala.bote.bet ? `${euros(sala.bote.bet)} por cartón` : '', people.length ? (game.marks === 'manual' ? 'Cada uno sella sus cartones' : 'Los cartones se sellan solos') : ''].filter(Boolean).join('\n'));
   text(enter, sala.begun ? 'Seguir la partida' : people.length ? 'Empezar' : 'Jugar con cartones de papel');
-  again.hidden = !sala.begun; setup.hidden = sala.begun;
+  again.hidden = !sala.begun; setup.hidden = sala.begun; settle.hidden = sala.begun || !sala.canSettle;
+  lobby.classList.toggle('dinero', sala.bote.bet > 0);
+  pool.hidden = !sala.bote.bet; text(pool.firstChild, euros(sala.pot)); text(pool.lastChild, sala.games ? `en el bote, ${plural(sala.games, 'partida', 'partidas')}` : 'en el bote');
 }
 const text = (e, t) => { if (e.textContent !== t) e.textContent = t; };
 
 /* ---------- durante la partida ---------- */
 const main = make('button', { id: 'btnMain', className: 'primary' });
 $('host').prepend(main);
+const pot = make('p', { className: 'count pot', hidden: true }, make('b'), ' en el bote');
+document.querySelector('header .count.out').after(pot);
 main.onclick = () => (sala.over ? sala.again() : sala.running ? sala.pause() : sala.resume());
 const seats = make('ul', { className: 'seats', id: 'seats', hidden: true });
 $('right').append(seats);
@@ -119,6 +134,7 @@ function paint() {
   const people = sala.roster();
   paintLobby(people);
   if (game.phase !== 'reveal') paintSeats(people);
+  pot.hidden = !sala.bote.bet; text(pot.firstChild, euros(sala.pot)); settleWin.hidden = !(sala.over && sala.canSettle);
   text(main, sala.over ? 'Otra partida' : sala.running ? 'Pausar' : begunOr('Seguir', 'Empezar'));
   $('win').classList.toggle('brief', !sala.over); // la línea se celebra y se quita sola
   $('claimButtons').hidden = Boolean(game.claim?.check);
@@ -136,6 +152,7 @@ const GROUPS = [
   ['max', 'Última bola', RANGES.map((n) => [n, n])],
   ['min', 'Primera bola', [[0, 0], [1, 1]]],
   ['interval', 'Segundos entre bolas', INTERVALS.map((n) => [n, n])],
+  ['bet', 'Apuesta por cartón', BETS.map((n) => [n, n ? euros(n).replace(' cént.', ' c') : 'Sin dinero'])],
 ];
 rules.append(make('h2', { textContent: 'Ajustes de la partida' }), ...GROUPS.map(([key, title, list]) => {
   const row = make('div', { className: 'seg2' }, ...list.map(([value, label]) => {
@@ -147,11 +164,26 @@ rules.append(make('h2', { textContent: 'Ajustes de la partida' }), ...GROUPS.map
   return make('section', {}, make('h3', { textContent: title }), row);
 }), make('p', { className: 'note' }), make('menu', {}, make('button', { type: 'button', className: 'primary', textContent: 'Hecho', onclick: () => rules.close() })));
 function marked() {
-  for (const b of rules.querySelectorAll('[data-key]')) b.classList.toggle('on', String({ marks: game.marks, max: game.max, min: game.min, interval: game.interval }[b.dataset.key]) === b.dataset.value);
-  rules.querySelector('.note').textContent = game.marks === 'manual' ? 'Cada jugador toca sus números en el móvil y canta línea o bingo. La tele comprueba si es verdad.' : 'El móvil sella los números según salen y el premio se canta solo.';
+  for (const b of rules.querySelectorAll('[data-key=bet]')) b.disabled = sala.bote.games > 0;
+  for (const b of rules.querySelectorAll('[data-key]')) b.classList.toggle('on', String({ bet: sala.bote.bet, marks: game.marks, max: game.max, min: game.min, interval: game.interval }[b.dataset.key]) === b.dataset.value);
+  rules.querySelector('.note').textContent = sala.bote.games ? 'La apuesta no cambia hasta terminar la tanda.' : sala.bote.bet ? `Todos ponen ${euros(sala.bote.bet)} por cartón. El bote se acumula y se reparte al terminar la tanda: 80 % según bingos y 20 % según líneas.` : game.marks === 'manual' ? 'Cada jugador toca sus números en el móvil y canta línea o bingo. La tele comprueba si es verdad.' : 'El móvil sella los números según salen y el premio se canta solo.';
 }
 document.body.append(rules);
 setup.onclick = () => { marked(); rules.showModal(); rules.querySelector('.on')?.focus(); };
+/* ---------- cuentas de la tanda ---------- */
+const bills = make('dialog', { id: 'dlgCuentas' });
+document.body.append(bills);
+function openBills({ pot: total, games, people }) {
+  const shown = people.slice(0, people.length > 8 ? 7 : 8), rest = people.length - shown.length;
+  bills.replaceChildren(make('h2', { textContent: `${euros(total)} a repartir` }), make('p', { textContent: `${plural(games, 'partida', 'partidas')}. 80 % según bingos y 20 % según líneas.` }),
+    make('table', {}, make('thead', {}, make('tr', {}, ...['', 'Puso', 'Cobra'].map((t) => make('th', { textContent: t })))),
+      make('tbody', {}, ...shown.map((p) => make('tr', { className: p.won ? 'gana' : '' }, make('td', { textContent: p.name }), make('td', { textContent: euros(p.paid) }), make('td', { textContent: euros(p.won) }))))),
+    ...(rest ? [make('p', { textContent: `Y ${rest} más: cada uno lo ve en su móvil.` })] : []),
+    make('menu', {}, make('button', { type: 'button', className: 'primary', textContent: 'Hecho', onclick: () => bills.close() })));
+  bills.showModal(); bills.querySelector('.primary').focus();
+}
+// Después de que la sala de espera haya vuelto a su sitio
+sala.on('cuentas', (c) => setTimeout(() => openBills(c), 120));
 const closeAll = () => document.querySelectorAll('dialog[open]').forEach((d) => d.close());
 
 /* ---------- mando ---------- */

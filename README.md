@@ -54,6 +54,7 @@ Pon un `BINGO_PIN` y usa un proxy con HTTPS que permita WebSocket. Con HTTPS, ad
 3. La primera persona que entra dirige: ajusta, empieza, pausa y repite partida desde su móvil. También se puede todo con el mando.
 
 - **Quién sella los cartones** se elige en «Ajustes». *Se sellan solos*: los números se marcan al caer la bola y el premio se canta solo. *Cada uno los suyos*: hay que tocar cada número y cantar línea o bingo; la tele comprueba que es verdad y, si no lo es, la partida sigue.
+- **Apostar** es opcional y viene apagado. En «Ajustes» se elige cuánto pone cada cartón; desde el móvil de quien dirige vale cualquier cantidad hasta 100 €. Todos ponen lo mismo, y quien juega con papel cuenta como un cartón. El bote se acumula partida tras partida hasta «Terminar la tanda»: el 80 % se reparte según los bingos ganados y el 20 % según las líneas. Una partida cortada no cobra a nadie. La app solo lleva las cuentas, no mueve dinero.
 - También se ajustan la primera y la última bola y los segundos entre bolas.
 - La tele enseña cuánto le falta a cada uno. Con cartón de papel se canta desde el móvil y decide quien dirige, o el mando.
 - Si un móvil se bloquea o pierde la conexión, al volver conserva sus cartones. Quien llega con más de cinco bolas fuera espera a la siguiente partida.
@@ -67,7 +68,7 @@ Para probarla sin tele:
 | Orden | Qué hace |
 |---|---|
 | `node tv/prueba/banco.mjs` | La tele en `http://localhost:8485` y los móviles en el puerto 8484 |
-| `node tv/prueba/probar.mjs` | Juega por la red con cuatro móviles en Chrome. Con `ENTERA=1`, hasta el bingo |
+| `node tv/prueba/probar.mjs` | Juega por la red con cuatro móviles en Chrome. Con `ENTERA=1`, hasta el bingo; con `DINERO=1`, una tanda con apuesta |
 | `node tv/prueba/medir.mjs` | Mide los tirones del arranque con la CPU frenada. Con `GPU=floja`, también sin gráfica |
 
 Las tres necesitan antes `./tv/compilar.sh`.
