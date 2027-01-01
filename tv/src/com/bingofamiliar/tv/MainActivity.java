@@ -25,12 +25,13 @@ import android.widget.TextView;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 
-/** El bingo entero dentro de la tele: no usa la red. */
+/** El bingo entero dentro de la tele. Por el wifi de casa solo atiende a los móviles que escanean el QR. */
 public class MainActivity extends Activity {
     // Dominio reservado por Android para páginas de la propia app: nunca sale a internet
     private static final String HOME = "appassets.androidplatform.net";
     private WebView web;
     private Voice voice;
+    private Red red;
     private View splash;
 
     @Override protected void onCreate(Bundle state) {
@@ -67,6 +68,11 @@ public class MainActivity extends Activity {
         voice = new Voice(web);
         web.addJavascriptInterface(voice, "BingoVoz");
         web.addJavascriptInterface(new App(), "BingoApp");
+        red = new Red(this, web);
+        web.addJavascriptInterface(red, "BingoRed");
+        web.setWebChromeClient(new android.webkit.WebChromeClient() {
+            @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage m) { android.util.Log.i("BINGO", m.message()); return true; }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
                 Uri u = r.getUrl();
@@ -90,6 +96,7 @@ public class MainActivity extends Activity {
         box.setClickable(true);
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER); // la fila ocupa todo el ancho: sin esto, las letras se van a la izquierda
         Typeface face = Typeface.DEFAULT_BOLD;
         try { face = Typeface.createFromAsset(getAssets(), "www/vendor/bowlby.ttf"); } catch (Exception e) { /* la de antes */ }
         int[] colors = {0xFFE23D2A, 0xFFF2A71B, 0xFF179A8E, 0xFFE8628F, 0xFF2F62C9};
@@ -181,6 +188,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onResume() { super.onResume(); if (web != null) web.onResume(); }
     @Override protected void onDestroy() {
+        if (red != null) red.close();
         if (voice != null) voice.close();
         if (web != null) web.destroy();
         super.onDestroy();

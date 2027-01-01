@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#08262a">
+<title>Bingo</title>
+<link rel="icon" href="/icon.svg">
+<link rel="preload" href="/vendor/bowlby.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/movil.css">
+</head>
+<body data-view="carga">
+<p class="offline" role="status">Sin conexión con la tele. Reintentando…</p>
+
+<section class="carga"><h1 class="marquee" aria-label="Bingo"><i>B</i><i>I</i><i>N</i><i>G</i><i>O</i></h1><p id="boot">Conectando con la tele…</p></section>
+
+<form class="entrada" id="entrada">
+  <h1 class="marquee" aria-label="Bingo"><i>B</i><i>I</i><i>N</i><i>G</i><i>O</i></h1>
+  <div class="boleto">
+    <p class="aviso" id="late" hidden>La partida ya está en marcha. Coge sitio y juegas la siguiente.</p>
+    <label for="name">Tu nombre</label>
+    <input id="name" type="text" maxlength="14" autocomplete="nickname" enterkeyhint="go" placeholder="Pepa" required>
+    <fieldset>
+      <legend>¿Cuántos cartones quieres?</legend>
+      <div class="pick" id="pick"></div>
+      <small>Con «Papel» usas tu cartón de siempre y cantas desde aquí.</small>
+    </fieldset>
+    <button class="primary">Entrar</button>
+  </div>
+</form>
+
+<div class="mesa">
+  <header class="marcador">
+    <div class="ultima" id="last" aria-live="polite"></div>
+    <div class="flujo">
+      <p id="status"></p>
+      <div class="bar"><i id="bar"></i></div>
+      <div class="previas" id="previous" aria-label="Bolas anteriores"></div>
+    </div>
+  </header>
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="cartones" aria-selected="true">Mis cartones</button>
+    <button role="tab" data-tab="tablero" aria-selected="false">Tablero</button>
+    <button role="tab" data-tab="sala" aria-selected="false">La sala</button>
+  </nav>
+  <main>
+    <section data-panel="cartones">
+      <div class="hola"><h2 id="hello"></h2><p id="helloText"></p></div>
+      <div id="cards"></div>
+      <p class="papel" id="paper" hidden></p>
+      <div class="cambio" id="swap"><div class="pick" id="pick2"></div><button type="button" id="reroll">Cambiar por otros</button></div>
+    </section>
+    <section data-panel="tablero"><div class="board" id="board"></div></section>
+    <section data-panel="sala">
+      <h3 id="crowdTitle"></h3><ul id="crowd"></ul>
+      <div id="rules" class="ajustes"></div>
+      <p id="rulesText"></p>
+      <button type="button" class="quiet" id="leave">Salir de la sala</button>
+    </section>
+  </main>
+  <footer id="foot">
+    <p id="need"></p>
+    <div class="cantar" id="shouts"><button type="button" data-shout="line">¡Línea!</button><button type="button" data-shout="bingo">¡Bingo!</button></div>
+    <div class="juez" id="judge" hidden><p id="judgeText"></p><div><button type="button" class="primary" data-ok="1">Es correcto</button><button type="button" data-ok="">No, seguimos</button></div></div>
+    <button type="button" class="primary" id="go"></button>
+  </footer>
+</div>
+
+<div class="premio" id="win" role="alert" hidden><p class="grito" id="winKind"></p><p id="winWho"></p><button type="button" id="winClose">Volver a los cartones</button></div>
+<p class="toast" id="toast" role="status" hidden></p>
+<noscript>Activa JavaScript para jugar.</noscript>
+<script src="/movil.js"></script>
+</body>
+</html>

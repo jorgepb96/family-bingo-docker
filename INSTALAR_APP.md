@@ -1,6 +1,6 @@
 # Instalar Bingo en una tele, un Fire TV u otro aparato Android
 
-La app lleva el bingo entero, siempre en automático: las bolas salen solas y se juega con cartones de papel. No usa móviles, servidor ni internet.
+La app lleva el bingo entero: las bolas salen solas y cada jugador coge sus cartones con el móvil escaneando un QR, o juega con cartones de papel. No hace falta servidor ni internet, solo el wifi de casa.
 
 ## Qué necesitas
 
@@ -79,9 +79,10 @@ A partir de aquí, «adb …» significa «docker exec tele-adb adb …» si usa
 
 8. ABRIR Y COMPROBAR
 - adb logcat -c, y después: adb shell am start -n com.bingofamiliar.tv/.MainActivity
-- A los 10 segundos, haz una captura con adb exec-out screencap -p > captura.png y mírala. Debe verse la portada de Bingo, entera y sin recortes.
+- A los 10 segundos, haz una captura con adb exec-out screencap -p > captura.png y mírala. Debe verse la sala de espera de Bingo con su código QR, entera y sin recortes.
 - adb logcat -d | grep -E "FATAL|AndroidRuntime" no debe mostrar errores de com.bingofamiliar.tv.
-- Pídeme que pulse OK en «Empezar» y que espere a que salgan dos bolas. Haz otra captura y comprueba que están marcadas en el tablero.
+- Pídeme que escanee el QR con un móvil del mismo wifi, que coja un cartón y que confirme que mi nombre sale en la tele. Si el móvil no carga: mismo wifi, no la red de invitados, sin VPN ni datos.
+- Pídeme que pulse «Empezar la partida» en el móvil y que espere a que salgan dos bolas. Haz otra captura y comprueba que están marcadas en el tablero.
 - Pídeme que pulse OK para pausar y OK para seguir.
 - Pídeme que pruebe con el mando las flechas, OK y Atrás, y que confirme que se oye el sonido y la voz. Eso no puedes comprobarlo tú.
 

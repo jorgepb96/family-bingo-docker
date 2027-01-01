@@ -1,84 +1,166 @@
-// Bingo en la tele: la partida corre aquí mismo, siempre en automático y sin jugadores conectados.
-import { Game } from '../../server/game.js';
+// Bingo en la tele: la partida corre aquí mismo, en automático. Los móviles entran con el QR y cogen sus cartones;
+// quien prefiera papel, también puede jugar.
+import QR from 'qrcode';
+import { INTERVALS, RANGES } from './rangos.js';
+import { Sala } from './sala.js';
 
 const $ = (id) => document.getElementById(id);
-const make = (tag, props) => Object.assign(document.createElement(tag), props);
+const make = (tag, props, ...inside) => { const e = Object.assign(document.createElement(tag), props); e.append(...inside); return e; };
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 window.bingoTele = true;
 document.body.classList.add('tele');
-let saved; try { saved = JSON.parse(localStorage.getItem('bingo.partida')) ?? undefined; } catch { /* primera vez */ }
-const game = new Game({ firstMs: 3600, saved: saved && { ...saved, players: [] } });
-const tv = game.join('tele', 'Tele');
-let show = null; let starting = null;
+let saved; try { saved = JSON.parse(localStorage.getItem('bingo.sala')) ?? undefined; } catch { /* primera vez */ }
 try { localStorage.setItem('bingo.name', '"Tele"'); } catch { /* sin memoria */ }
+const red = window.BingoRed; // los móviles, a través de Java
+let sala;
+try { sala = new Sala({ saved, send: (id, text) => red?.envia(id, text) }); }
+catch { sala = new Sala({ send: (id, text) => red?.envia(id, text) }); } // lo guardado no sirve: se empieza de cero
+const game = sala.game;
+let show = null;
 
 /* ---------- la pantalla habla con la partida como si fuera el servidor ---------- */
-const state = () => show?.({ t: 'state', ...game.view(tv), me: { pid: tv.pid, name: tv.name, cards: [], host: true } });
-let pending = false;
-game.on('change', () => {
-  try { localStorage.setItem('bingo.partida', JSON.stringify(game.save())); } catch { /* sin espacio */ }
-  if (pending) return;
-  pending = true; queueMicrotask(() => { pending = false; state(); paint(); });
-});
-for (const ev of ['shuffle', 'ball', 'new']) game.on(ev, (d) => show?.({ t: ev, ...d }));
+const me = { pid: 'tele', name: 'Tele', cards: [], host: true };
+const state = () => show?.({ t: 'state', ...game.view(me) });
+let saving = null;
+const keep = () => { saving = null; try { localStorage.setItem('bingo.sala', JSON.stringify(sala.save())); } catch { /* sin espacio */ } };
+sala.on('change', () => { saving ??= setTimeout(keep, 500); state(); paint(); });
+for (const ev of ['ball', 'win', 'shout', 'rejected', 'halt']) sala.on(ev, (d) => show?.({ t: ev, ...d }));
+sala.on('shuffle', (d) => show?.({ t: 'shuffle', ...d, next: game.next }));
 window.bingoLocal = (cb) => {
   show = cb; state();
   return { readyState: 1, send(text) {
     const m = JSON.parse(text);
-    if (m.t === 'auto') game.setAuto(m.on, m.interval);
-    if (m.t === 'new') { game.reset({ min: m.min, max: m.max }); go(1200); }
+    if (m.t === 'auto') sala.configure({ interval: m.interval });
+    if (m.t === 'judge') game.judge(m.ok);
   } };
 };
-// Parar es inmediato: si estaba barajando, esa bola no sale
-function pause() {
-  clearTimeout(starting); starting = null;
-  const cut = game.halt(); game.setAuto(false);
-  if (cut) show?.({ t: 'halt' });
-  paint();
-}
-function go(ms) { clearTimeout(starting); starting = setTimeout(() => { starting = null; game.setAuto(true); }, ms); paint(); }
 
-/* ---------- portada y botones ---------- */
+/* ---------- sala de espera ---------- */
 const form = $('joinForm');
-form.querySelectorAll('label, fieldset, #name').forEach((e) => { e.hidden = true; });
-$('name').required = false;
-if (game.finished) game.reset();
-const enter = form.querySelector('.primary');
+$('name').required = false; form.hidden = true;
+const enter = make('button', { type: 'button', id: 'btnEnter', className: 'primary' });
 const again = make('button', { type: 'button', textContent: 'Partida nueva' });
-const hint = make('p', { className: 'hint' });
-again.onclick = () => { game.reset(); form.requestSubmit(); };
-form.append(again, hint, make('p', { className: 'hint', textContent: 'OK para y sigue. Atrás abre el menú.' }));
-function front() {
-  const playing = game.called.length > 0;
-  enter.textContent = playing ? 'Seguir la partida' : 'Empezar'; again.hidden = !playing;
-  hint.textContent = playing ? `Han salido ${game.called.length} bolas.` : 'Las bolas salen solas. Jugad con cartones de papel.';
-}
-front();
-form.addEventListener('submit', () => go(700));
+const setup = make('button', { type: 'button', textContent: 'Ajustes' });
+const lead = make('p', { className: 'lead' }), crowd = make('ul', { className: 'crowd' }), code = make('div', { className: 'qr' });
+const place = make('p', { className: 'place' }), sum = make('p', { className: 'sum' });
+const lobby = make('div', { className: 'lobby', id: 'lobby' },
+  make('div', { className: 'welcome' }, form.querySelector('.marquee'), lead),
+  $('doorStage'), crowd,
+  make('aside', { className: 'ticket' }, code, place, sum, enter, make('div', { className: 'pair' }, again, setup)));
+$('door').append(lobby);
+enter.onclick = () => sala.begin();
+again.onclick = () => sala.again();
+sala.on('begin', () => { closeAll(); form.requestSubmit(); });
+sala.on('espera', () => { closeAll(); if (show && $('door').hidden) window.bingoPortada(); show?.({ t: 'refill' }); setTimeout(() => enter.focus(), 50); });
 
+let address = null;
+function drawCode(box, size) {
+  if (!address) { box.replaceChildren(make('p', { textContent: address === null ? 'Preparando la sala…' : 'La tele no está conectada al wifi. Sin él no pueden entrar móviles, pero sí jugar con cartones de papel.' })); return; }
+  const { modules } = QR.create(address, { errorCorrectionLevel: 'M' }), n = modules.size;
+  const c = make('canvas', { width: (n + 4) * size, height: (n + 4) * size }), g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#1b1410';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (modules.get(y, x)) g.fillRect((x + 2) * size, (y + 2) * size, size, size);
+  c.setAttribute('role', 'img'); c.setAttribute('aria-label', `Código QR de ${address}`);
+  box.replaceChildren(c);
+}
+window.redDireccion = (url) => { if (url === address) return; address = url; drawCode(code, 12); paint(); };
+window.redAbre = (id) => sala.open(id);
+window.redOye = (id, text) => sala.hear(id, text);
+window.redCierra = (id) => sala.shut(id);
+
+const SEATS = 8;
+let crowdKey = '', seatsKey = '', known = new Set();
+function person(p) {
+  const li = make('li', { className: `${p.on ? '' : 'off'}${known.has(p.pid) ? '' : ' fresh'}` },
+    make('i', { textContent: p.cards || '' }), make('span', { textContent: p.name }));
+  li.style.setProperty('--c', p.color);
+  return li;
+}
+function paintLobby(people) {
+  const key = JSON.stringify([people.map((p) => [p.pid, p.name, p.cards, p.on, p.host]), sala.begun]);
+  if (key !== crowdKey) {
+    crowdKey = key;
+    const more = people.length - SEATS;
+    crowd.replaceChildren(...people.slice(0, more > 0 ? SEATS - 1 : SEATS).map(person), ...(more > 0 ? [make('li', { className: 'more', textContent: `y ${more + 1} más` })] : []));
+    known = new Set(people.map((p) => p.pid));
+  }
+  const host = people.find((p) => p.host), cards = people.reduce((n, p) => n + p.cards, 0);
+  text(lead, sala.begun ? `Hay una partida a medias, con ${plural(game.called.length, 'bola', 'bolas')} fuera.`
+    : host ? `Cuando estéis todos, ${host.name} empieza desde su móvil. También vale el mando.`
+    : address ? 'Escanea el código con el móvil y coge tus cartones.' : 'Preparad los cartones de papel.');
+  text(place, address ? address.replace('http://', '') : '');
+  text(sum, [people.length ? `${plural(people.length, 'jugador', 'jugadores')}, ${plural(cards, 'cartón', 'cartones')}` : '', `Bolas del ${game.min} al ${game.max}, cada ${game.interval} s`, people.length ? (game.marks === 'manual' ? 'Cada uno sella sus cartones' : 'Los cartones se sellan solos') : ''].filter(Boolean).join('\n'));
+  text(enter, sala.begun ? 'Seguir la partida' : people.length ? 'Empezar' : 'Jugar con cartones de papel');
+  again.hidden = !sala.begun; setup.hidden = sala.begun;
+}
+const text = (e, t) => { if (e.textContent !== t) e.textContent = t; };
+
+/* ---------- durante la partida ---------- */
 const main = make('button', { id: 'btnMain', className: 'primary' });
 $('host').prepend(main);
-main.onclick = () => {
-  if (game.finished) return $('btnNew').click();
-  return game.auto || starting ? pause() : go(0);
-};
-function paint() { main.textContent = game.finished ? 'Otra partida' : game.auto || starting ? 'Pausar' : game.called.length ? 'Seguir' : 'Empezar'; }
-paint();
+main.onclick = () => (sala.over ? sala.again() : sala.running ? sala.pause() : sala.resume());
+const seats = make('ul', { className: 'seats', id: 'seats', hidden: true });
+$('right').append(seats);
+// Quién está más cerca del premio. Cambia una vez por bola, cuando ya ha caído en el tablero
+function paintSeats(people) {
+  const list = people.filter((p) => p.left !== null).sort((a, b) => a.left - b.left);
+  const key = JSON.stringify(list.map((p) => [p.pid, p.left, p.on]));
+  if (key === seatsKey) return;
+  seatsKey = key;
+  seats.hidden = !list.length;
+  const top = list.length > 5 ? 4 : 5;
+  seats.replaceChildren(...list.slice(0, top).map((p) => {
+    const li = make('li', { className: `${p.on ? '' : 'off'}${p.left === 1 ? ' hot' : ''}` }, make('span', { textContent: p.name }), make('b', { textContent: p.left }));
+    li.style.setProperty('--c', p.color); return li;
+  }), ...(list.length > top ? [make('li', { className: 'more', textContent: `y ${list.length - top} más` })] : []));
+  seats.prepend(make('li', { className: 'what', textContent: game.winners.bingo.length ? 'Les faltaban' : game.winners.line.length ? 'Faltan para bingo' : 'Faltan para línea' }));
+}
+function paint() {
+  const people = sala.roster();
+  paintLobby(people);
+  if (game.phase !== 'reveal') paintSeats(people);
+  text(main, sala.over ? 'Otra partida' : sala.running ? 'Pausar' : begunOr('Seguir', 'Empezar'));
+  $('win').classList.toggle('brief', !sala.over); // la línea se celebra y se quita sola
+  $('claimButtons').hidden = Boolean(game.claim?.check);
+  $('claim').classList.toggle('check', Boolean(game.claim?.check));
+}
+const begunOr = (a, b) => (game.called.length ? a : b);
+// Tras el bingo, el botón vuelve a la sala de espera con la misma gente
+$('win').addEventListener('click', (e) => { if (e.target.id === 'winNew') { e.stopPropagation(); sala.again(); } }, true);
+$('winNew').textContent = 'Otra partida'; $('winClose').textContent = 'Ver el tablero';
 
-const mark = () => { for (const b of $('maxChips').children) b.classList.toggle('on', b.textContent === $('max').value); };
-$('maxChips').addEventListener('click', () => setTimeout(mark));
-$('btnNew').addEventListener('click', () => pause());
-new MutationObserver(() => {
-  if (!$('dlgNew').open) return;
-  $('newWarn').textContent = game.called.length ? 'La partida actual se termina.' : 'Elige con cuántas bolas jugáis.';
-  mark(); ($('maxChips').querySelector('.on') ?? $('newForm').querySelector('.primary')).focus();
-}).observe($('dlgNew'), { attributes: true, attributeFilter: ['open'] });
+/* ---------- ajustes de la partida ---------- */
+const rules = make('dialog', { id: 'dlgRules' });
+const GROUPS = [
+  ['marks', '¿Quién sella los cartones?', [['auto', 'Se sellan solos'], ['manual', 'Cada uno los suyos']]],
+  ['max', 'Última bola', RANGES.map((n) => [n, n])],
+  ['min', 'Primera bola', [[0, 0], [1, 1]]],
+  ['interval', 'Segundos entre bolas', INTERVALS.map((n) => [n, n])],
+];
+rules.append(make('h2', { textContent: 'Ajustes de la partida' }), ...GROUPS.map(([key, title, list]) => {
+  const row = make('div', { className: 'seg2' }, ...list.map(([value, label]) => {
+    const b = make('button', { type: 'button', textContent: label });
+    b.dataset.key = key; b.dataset.value = value;
+    b.onclick = () => { sala.configure({ [key]: value }); marked(); };
+    return b;
+  }));
+  return make('section', {}, make('h3', { textContent: title }), row);
+}), make('p', { className: 'note' }), make('menu', {}, make('button', { type: 'button', className: 'primary', textContent: 'Hecho', onclick: () => rules.close() })));
+function marked() {
+  for (const b of rules.querySelectorAll('[data-key]')) b.classList.toggle('on', String({ marks: game.marks, max: game.max, min: game.min, interval: game.interval }[b.dataset.key]) === b.dataset.value);
+  rules.querySelector('.note').textContent = game.marks === 'manual' ? 'Cada jugador toca sus números en el móvil y canta línea o bingo. La tele comprueba si es verdad.' : 'El móvil sella los números según salen y el premio se canta solo.';
+}
+document.body.append(rules);
+setup.onclick = () => { marked(); rules.showModal(); rules.querySelector('.on')?.focus(); };
+const closeAll = () => document.querySelectorAll('dialog[open]').forEach((d) => d.close());
 
 /* ---------- mando ---------- */
 const KEYS = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' };
 const box = (e) => { const r = (e.type === 'radio' ? e.closest('label') : e).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }; };
-const layer = () => document.querySelector('dialog[open]') ?? ($('door').hidden || $('door').classList.contains('bye') ? $('app') : $('door'));
+const layer = () => document.querySelector('dialog[open]') ?? (!$('win').hidden && sala.over ? $('win') : !$('claim').hidden && !$('claimButtons').hidden ? $('claim') : $('door').hidden || $('door').classList.contains('bye') ? $('app') : $('door'));
 const choices = () => [...layer().querySelectorAll('button, input, select')].filter((e) => !e.disabled && !e.closest('[hidden], .last') && box(e).w > 0);
-const first = () => (layer() === $('app') ? main : layer().querySelector('.primary'))?.focus();
+// Solo entre lo que se ve: la portada lleva escondido el formulario de la versión web, con su propio botón principal
+const first = () => { const all = choices(); (layer() === $('app') ? main : all.find((e) => e.classList.contains('primary')) ?? all[0])?.focus(); };
 function move(dir) {
   const all = choices(); const from = document.activeElement;
   if (!all.includes(from)) return first();
@@ -117,33 +199,42 @@ setInterval(() => {
 const menu = make('dialog', { id: 'dlgMenu' });
 menu.append(make('h2', { textContent: 'Menú' }));
 let resume = false;
-const option = (text, run, cls = '') => { const b = make('button', { type: 'button', textContent: text, className: cls }); b.onclick = run; menu.append(b); return b; };
-const close = () => { menu.close(); if (resume) go(300); };
+const option = (label, run, cls = '') => { const b = make('button', { type: 'button', textContent: label, className: cls }); b.onclick = run; menu.append(b); return b; };
+const close = () => { menu.close(); if (resume) sala.resume(300); };
 option('Seguir jugando', close, 'primary');
-option('Partida nueva', () => { menu.close(); $('btnNew').click(); });
+const invite = make('dialog', { id: 'dlgInvite' });
+const inviteCode = make('div', { className: 'qr' }), inviteText = make('p');
+invite.append(make('h2', { textContent: 'Entrar con el móvil' }), inviteCode, inviteText, make('menu', {}, make('button', { type: 'button', className: 'primary', textContent: 'Volver', onclick: () => { invite.close(); openMenu(true); } })));
+document.body.append(invite);
+option('QR para entrar o volver', () => {
+  menu.close(); drawCode(inviteCode, 10);
+  inviteText.textContent = address ? `${address.replace('http://', '')}. Con el mismo móvil se recuperan los cartones.` : '';
+  invite.showModal(); invite.querySelector('.primary').focus();
+});
 option('Sonido y voz', () => { menu.close(); $('btnSound').click(); });
 const end = option('Terminar la partida', () => {
   if (end.dataset.sure === undefined && game.called.length) { end.dataset.sure = ''; end.textContent = '¿Seguro? Pulsa otra vez'; return; }
-  menu.close(); game.reset(); front(); window.bingoPortada(); enter.focus();
+  sala.again();
 });
 option('Salir del bingo', () => window.BingoApp?.salir());
 document.body.append(menu);
-function openMenu() {
-  resume = Boolean(game.auto || starting); pause();
+function openMenu(back) {
+  if (back !== true) { resume = sala.running; sala.pause(); }
   delete end.dataset.sure; end.textContent = 'Terminar la partida';
   menu.showModal(); menu.querySelector('.primary').focus();
 }
 const btnMenu = make('button', { id: 'btnMenu', className: 'quiet', textContent: 'Menú' });
 btnMenu.onclick = openMenu; $('host').append(btnMenu);
-// Atrás: en la portada sale; jugando abre el menú; en una ventana, la cierra
+// Atrás: en la sala de espera sale; jugando abre el menú; en una ventana, la cierra
 window.bingoAtras = () => {
   const d = document.querySelector('dialog[open]');
   if (d === menu) { close(); return true; }
+  if (d === invite) { invite.close(); openMenu(true); return true; }
   if (d) { d.close(); return true; }
   if (layer() === $('door')) return false;
   openMenu(); return true;
 };
-window.bingoFuera = pause;
+window.bingoFuera = () => { sala.pause(); clearTimeout(saving); keep(); };
 
 /* ---------- ajuste fino del sonido ---------- */
 const late = make('input', { type: 'range', min: -300, max: 500, step: 25, id: 'retardo' });
@@ -157,3 +248,6 @@ $('btnSound').addEventListener('click', () => { late.value = window.bingoAudio()
 const sizes = () => { const c = $('board').firstElementChild; if (c?.clientWidth) document.documentElement.style.setProperty('--casilla', `${Math.min(c.clientWidth, c.clientHeight)}px`); };
 new ResizeObserver(sizes).observe($('board'));
 new MutationObserver(sizes).observe($('board'), { childList: true });
+
+paint(); drawCode(code, 12);
+red?.lista();

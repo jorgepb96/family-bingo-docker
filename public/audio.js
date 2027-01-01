@@ -2,6 +2,7 @@
 // Se programan en el reloj de audio, así suenan bien aunque la pestaña esté en segundo plano.
 let ctx, master, dry, hall, clacks = [], noise;
 let volume = 0.8;
+const light = Boolean(window.bingoTele); // en la tele, eco más corto y menos golpes a la vez: el sonido compite con la imagen
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 
@@ -14,7 +15,7 @@ export function unlock() {
     const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 5;
     master.connect(comp).connect(ctx.destination);
     dry = ctx.createGain(); dry.connect(master);
-    hall = ctx.createConvolver(); hall.buffer = impulse(1.7);
+    hall = ctx.createConvolver(); hall.buffer = impulse(light ? 0.7 : 1.7);
     const wet = ctx.createGain(); wet.gain.value = 0.28;
     dry.connect(hall).connect(wet).connect(master);
     clacks = Array.from({ length: 8 }, clack);
@@ -49,8 +50,8 @@ function buffer(sec, fn) {
   return b;
 }
 function impulse(sec) {
-  const b = ctx.createBuffer(2, sec * ctx.sampleRate, ctx.sampleRate);
-  for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 3; }
+  const n = light ? 1 : 2, b = ctx.createBuffer(n, sec * ctx.sampleRate, ctx.sampleRate);
+  for (let c = 0; c < n; c++) { const d = b.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 3; }
   return b;
 }
 // Golpe seco entre dos bolas de plástico duro.
@@ -64,7 +65,7 @@ function play(buf, t, gain, { rate = 1, pan = 0, dur, filter } = {}) {
   let tail = s;
   if (filter) { const f = ctx.createBiquadFilter(); f.type = filter[0]; f.frequency.value = filter[1]; f.Q.value = filter[2] || 1; tail = tail.connect(f); }
   tail = tail.connect(g);
-  if (pan && ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = pan; tail = tail.connect(p); }
+  if (pan && !light && ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = pan; tail = tail.connect(p); }
   tail.connect(dry);
   s.start(t, dur ? Math.random() * Math.max(0, buf.duration - dur) : 0, dur);
   return g;
@@ -104,7 +105,7 @@ export function shuffle(ms) {
   for (let t = 0; t < D;) {
     const ramp = Math.min(1, t / 0.5, 0.35 + (D - t) / 0.5);
     hits.push([t0 + t, (at) => play(clacks[Math.floor(Math.random() * clacks.length)], at, rnd(0.06, 0.34) * ramp, { rate: rnd(0.72, 1.3), pan: rnd(-0.7, 0.7) })]);
-    t += -Math.log(1 - Math.random()) / (14 + 34 * ramp);
+    t += -Math.log(1 - Math.random()) / (14 + (light ? 14 : 34) * ramp);
   }
   for (let t = 0; t < D; t += 0.16) hits.push([t0 + t, (at) => play(noise, at, 0.05, { dur: 0.12, filter: ['bandpass', 420 + (Math.round(t / 0.16) % 2) * 160, 3] })]);
   const roll = Math.min(1.5, D * 0.6);
@@ -159,7 +160,7 @@ export function nope() { if (ctx) { const t = ctx.currentTime; brass(58, t, 0.25
 export function tap() { if (ctx) play(clacks[3], ctx.currentTime, 0.25, { rate: 0.9 }); }
 function applause(sec, delay) {
   const t0 = ctx.currentTime + delay;
-  for (let i = 0; i < sec * 60; i++) {
+  for (let i = 0; i < sec * (light ? 28 : 60); i++) {
     const t = Math.random() * sec;
     play(noise, t0 + t, rnd(0.02, 0.09) * Math.min(1, t * 3, (sec - t) * 1.2), { dur: 0.022, filter: ['bandpass', rnd(900, 2300), 1.6], pan: rnd(-0.9, 0.9) });
   }
@@ -167,8 +168,8 @@ function applause(sec, delay) {
 
 export function pour(sec = 1.9) { // las bolas caen dentro del bombo
   if (!ctx) return;
-  const t0 = ctx.currentTime + 0.05;
-  pump(Array.from({ length: 80 }, (_, i) => [t0 + (i / 80) * sec + rnd(0, 0.05), (at) => play(clacks[i % clacks.length], at, rnd(0.08, 0.34), { rate: rnd(0.7, 1.25), pan: rnd(-0.6, 0.6) })]), dry);
+  const t0 = ctx.currentTime + 0.05, all = light ? 44 : 80;
+  pump(Array.from({ length: all }, (_, i) => [t0 + (i / all) * sec + rnd(0, 0.05), (at) => play(clacks[i % clacks.length], at, rnd(0.08, 0.34), { rate: rnd(0.7, 1.25), pan: rnd(-0.6, 0.6) })]), dry);
   [60, 64, 67, 72, 76, 79, 84].forEach((m, i) => bell(midi(m), t0 + sec * 0.35 + i * 0.13, 0.07, 1.2));
 }
 export function count(last) { // cuenta atrás: 3, 2, 1

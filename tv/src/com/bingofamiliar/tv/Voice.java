@@ -32,7 +32,10 @@ class Voice {
         thread.start();
         queue = new Handler(thread.getLooper());
         tts = new TextToSpeech(w.getContext().getApplicationContext(), new TextToSpeech.OnInitListener() {
-            @Override public void onInit(int status) { if (status == TextToSpeech.SUCCESS) start(); }
+            @Override public void onInit(int status) { if (status != TextToSpeech.SUCCESS) return;
+                // Preguntar por las voces puede tardar medio segundo: aquí congelaría la pantalla
+                queue.post(new Runnable() { @Override public void run() { start(); } });
+            }
         });
     }
 
@@ -81,13 +84,18 @@ class Voice {
     @JavascriptInterface public String voices() { return list; }
 
     @JavascriptInterface public void speak(final String text, final String id, final String name, final float rate, final float volume) {
-        queue.post(new Runnable() { @Override public void run() { say(text, id, name, rate, volume); } });
+        final int turn = ++turns;
+        queue.post(new Runnable() { @Override public void run() { if (turn == turns) say(text, id, name, rate, volume, turn); } });
     }
-    private void say(String text, String id, String name, float rate, float volume) {
+    private int tries = 0;
+    private volatile int turns = 0;
+    private void say(final String text, final String id, final String name, final float rate, final float volume, final int turn) {
         // Si la frase llega antes de que el motor esté listo, se espera un poco en vez de perderla
-        for (long until = System.currentTimeMillis() + 2500; !ready && System.currentTimeMillis() < until; ) {
-            try { Thread.sleep(40); } catch (InterruptedException e) { return; }
+        if (!ready && ++tries < 12) {
+            queue.postDelayed(new Runnable() { @Override public void run() { if (turn == turns) say(text, id, name, rate, volume, turn); } }, 200);
+            return;
         }
+        tries = 0;
         if (!name.equals(chosen) && tts.getVoices() != null) {
             for (android.speech.tts.Voice v : tts.getVoices()) if (v.getName().equals(name)) { tts.setVoice(v); chosen = name; }
         }
@@ -97,7 +105,7 @@ class Voice {
         if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, b, id) != TextToSpeech.SUCCESS) ended(id);
     }
 
-    @JavascriptInterface public void stop() { queue.post(new Runnable() { @Override public void run() { tts.stop(); } }); }
+    @JavascriptInterface public void stop() { turns++; queue.post(new Runnable() { @Override public void run() { tts.stop(); } }); }
 
     void close() { thread.quit(); tts.stop(); tts.shutdown(); }
 }

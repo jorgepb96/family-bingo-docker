@@ -12,6 +12,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 let S = null, ws = null, scene = null, joined = false, wantCards = null;
 let flying = null, timers = [], nextAt = null, retry = 0;
 let refill = false;
+const tele = Boolean(window.bingoTele); // la app de Android TV
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let boardKey = '', cardsKey = '', ballsKey = '', lastRound = null;
 
@@ -81,23 +82,57 @@ function flatScene() {
     },
   };
 }
+const font = () => Promise.race([Promise.all([document.fonts.load('80px "Bowlby One"', '0123456789'), tele && document.fonts.load('600 20px Bricolage', 'abc')]), new Promise((r) => setTimeout(r, 2500))]);
+// Espera a que la imagen vaya seguida: una docena de fotogramas sin retraso (o dos segundos y medio, si la tele no da más)
+const steady = () => new Promise((done) => {
+  const end = performance.now() + 2500; let last = 0, good = 0;
+  requestAnimationFrame(function look(now) {
+    good = last && now - last < 40 ? good + 1 : 0; last = now;
+    if (good >= 12 || now > end) done(); else requestAnimationFrame(look);
+  });
+});
 async function start3d() {
   try {
-    await Promise.race([document.fonts.load('80px "Bowlby One"', '0123456789'), new Promise((r) => setTimeout(r, 2500))]);
+    await font();
     const { createScene } = await import('./vendor/scene.js');
     scene = createScene($('gl'), joined ? $('stage') : $('doorStage'));
     // Mientras no entras, el bombo de la portada se llena de bolas.
-    if (!joined) { scene.setBalls(Array.from({ length: 91 }, (_, i) => i), 91, 0); scene.pour(2200); scene.whirl(2600); }
+    if (!joined && !tele) { scene.setBalls(Array.from({ length: 91 }, (_, i) => i), 91, 0); scene.pour(2200); scene.whirl(2600); }
   } catch (e) {
     console.warn('Sin 3D:', e);
     $('gl').hidden = true;
     scene = flatScene();
   }
   if (S) { ballsKey = ''; render(); }
-  // La app de la tele no descubre la portada hasta que todo el 3D está listo (sin esperas a mitad de partida)
-  await Promise.race([scene?.ready, new Promise((r) => setTimeout(r, 6000))]);
+  if (tele) await curtain();
+}
+// La primera vez que se dibuja cada pieza, la gráfica se para a prepararla. Se ensayan todas detrás de la portada:
+// bolas en el tablero, rótulos y premio. Así la primera bola de verdad cae tan fina como las demás.
+async function rehearse() {
+  const frames = (n) => new Promise((r) => { const go = () => (n-- > 0 ? requestAnimationFrame(go) : r()); go(); });
+  const cells = [...$('board').children].filter((c) => !c.ball).slice(0, 30).filter((c, i) => i % 7 === 0), props = cells.map((c) => { const b = ball(Number(c.dataset.n), S.min); c.append(b); c.classList.add('now'); return b; });
+  const last = ball(68, S.min); $('last').append(last);
+  for (const word of ['¡Empieza la partida!', 3, 2, 1]) { splash(word, 5000, word !== '¡Empieza la partida!'); await frames(3); }
+  $('splash').hidden = true;
+  $('win').hidden = false;
+  for (const word of ['¡Línea!', '¡Bingo!']) { $('winKind').textContent = word; await frames(3); }
+  $('win').hidden = true;
+  props.forEach((b) => b.remove()); last.remove(); cells.forEach((c) => c.classList.toggle('now', Boolean(c.now)));
+  await frames(2);
+}
+// La app de la tele no descubre la pantalla hasta que todo está hecho: tablero pintado, sonidos creados,
+// 3D compilado y probado. Así nada de eso se nota después, ni al empezar la partida.
+async function curtain() {
+  const breathe = () => new Promise((r) => setTimeout(r, 30));
+  try {
+    sfx.unlock(); await breathe();
+    await Promise.race([scene.getReady?.(), new Promise((r) => setTimeout(r, 9000))]);
+    await rehearse();
+    await steady();
+  } catch (e) { console.warn('Preparación incompleta:', e); }
   performance.mark?.('listo');
   window.BingoApp?.listo?.();
+  if (!joined) { scene.pour(1700); scene.whirl(2400); sfx.pour(1.5); }
 }
 
 /* ---------- pintar el estado ---------- */
@@ -133,11 +168,11 @@ function drawCards() {
 const landed = () => (flying === null ? S.called : S.called.filter((n) => n !== flying));
 function paintMarks() {
   const list = landed(), has = new Set(list), last = list.at(-1);
-  for (const c of $('board').children) {
-    const n = Number(c.dataset.n), on = has.has(n), b = c.querySelector('.ball');
-    if (on && !b) c.append(ball(n, S.min));
-    if (!on && b) b.remove();
-    c.classList.toggle('now', n === last);
+  for (const c of $('board').children) { // solo se tocan las casillas que cambian
+    const n = Number(c.dataset.n), on = has.has(n), now = n === last;
+    if (on && !c.ball) c.append(c.ball = ball(n, S.min));
+    if (!on && c.ball) { c.ball.remove(); c.ball = null; }
+    if (now !== Boolean(c.now)) c.classList.toggle('now', c.now = now);
   }
   for (const card of $('cards').children) {
     const cells = [...card.children];
@@ -152,7 +187,8 @@ function paintMarks() {
     $('last').dataset.n = last;
     $('last').replaceChildren(last === undefined ? el('span', 'empty', '?') : ball(last, S.min));
   }
-  $('previous').replaceChildren(...list.slice(-6, -1).reverse().map((n) => ball(n, S.min)));
+  const before = list.slice(-6, -1).reverse(), key = `${S.min}|${before}`;
+  if ($('previous').dataset.key !== key) { $('previous').dataset.key = key; $('previous').replaceChildren(...before.map((n) => ball(n, S.min))); }
   $('drawn').textContent = list.length;
   $('inside').textContent = S.max - S.min + 1 - list.length;
   const best = missing(has);
@@ -238,10 +274,9 @@ const on = {
     wantCards = null;
     render();
   },
-  shuffle({ ms, first }) {
-    hideWin();
+  shuffle({ ms, first, next }) {
+    hideWin(); clearShow();
     if (first) {
-      clearShow();
       splash('¡Empieza la partida!', 1900);
       sfx.start();
       voice.phrase('¡Empieza la partida! ¡Suerte a todos!', 'empieza');
@@ -251,11 +286,13 @@ const on = {
       }
     }
     sfx.shuffle(ms); scene?.shuffle(ms);
+    // La tele ya sabe qué bola va a salir: la pinta a mitad del barajado
+    if (next !== undefined) later(Math.min(900, ms * 0.3), () => scene?.prepare?.(next));
   },
   ball({ n }) {
     clearShow();
     flying = n;
-    if (!window.bingoTele) cellOf(n)?.scrollIntoView({ block: 'nearest' });
+    if (!tele) cellOf(n)?.scrollIntoView({ block: 'nearest' });
     sfx.reveal(T.exit / 1000);
     sfx.whoosh((T.exit + T.grow + T.hold) / 1000);
     sfx.land(LAND / 1000);
@@ -295,6 +332,7 @@ const on = {
     sfx.pour(1.8);
     refill = true;
   },
+  refill() { refill = true; },
   halt() { clearShow(); sfx.stopShuffle(); voice.stop(); scene?.cancel(); },
   notice({ text }) { notice(text); },
   pin({ ok, error }) {
@@ -343,7 +381,7 @@ if (!/^[a-f0-9]{32}$/.test(token)) {
 }
 function connect() {
   // La app de la tele lleva la partida dentro
-  if (window.bingoLocal) { ws = window.bingoLocal(({ t, ...m }) => on[t]?.(m)); return; }
+  if (window.bingoLocal) { ws ??= window.bingoLocal(({ t, ...m }) => on[t]?.(m)); return; }
   const url = new URL('ws', location.href.replace(/[^/]*([?#].*)?$/, ''));
   url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const sock = ws = new WebSocket(url);
@@ -366,12 +404,12 @@ $('joinForm').addEventListener('submit', (e) => {
   wantCards = Number(new FormData(e.target).get('n'));
   sfx.unlock(); // el navegador solo permite sonido tras un toque
   sfx.tap();
-  voice.phrase('¡Bienvenidos al bingo!', 'hola');
+  if (!tele) voice.phrase('¡Bienvenidos al bingo!', 'hola');
   $('door').classList.add('bye');
   $('app').inert = false; $('app').removeAttribute('data-wait');
   document.body.classList.add('intro');
   scene?.moveTo($('stage'), calm ? 0 : 1300); scene?.whirl(2200);
-  sfx.pour(1.4);
+  if (!tele) sfx.pour(1.4);
   setTimeout(() => { $('door').hidden = true; }, 450);
   setTimeout(() => document.body.classList.remove('intro'), 2600);
   connect();
@@ -453,9 +491,8 @@ voice.init(() => {
   if (list.some((v) => v.voiceURI === voice.opts.voice)) $('voiceSel').value = voice.opts.voice;
 });
 
+if (tele) connect(); // la partida va dentro: el tablero se monta ya, detrás de la portada
 start3d();
-// La app de la tele puede sonar sin que nadie toque nada: el audio se prepara mientras se ve la portada
-if (window.bingoTele) setTimeout(() => sfx.unlock(), 700);
-if (window.bingoTele) sfx.setExtraLag(store.get('retardo', 0));
+if (tele) sfx.setExtraLag(store.get('retardo', 0));
 window.bingoRetardo = (ms) => { store.set('retardo', ms / 1000); sfx.setExtraLag(ms / 1000); };
 window.bingoAudio = () => ({ lag: sfx.lag(), extra: store.get('retardo', 0) * 1000, base: sfx.context()?.baseLatency, out: sfx.context()?.outputLatency, rate: sfx.context()?.sampleRate });

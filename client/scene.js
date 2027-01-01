@@ -47,8 +47,8 @@ export function createScene(canvas, stage) {
   const shiny = ({ metalness = 0, roughness = 1, clearcoat, clearcoatRoughness, ...o }) => new THREE.MeshPhongMaterial({ ...o, shininess: 90 * (1 - roughness), specular: metalness > 0.5 ? '#c79a4a' : '#5a5a5a' });
   const Standard = tele ? shiny : (o) => new THREE.MeshStandardMaterial(o);
   const Physical = tele ? shiny : (o) => new THREE.MeshPhysicalMaterial(o);
-  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: !tele, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(tele ? Math.min(devicePixelRatio || 1, 1280 / innerWidth) : Math.min(devicePixelRatio || 1, small ? 1.75 : 2));
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(tele ? 1280 / innerWidth : Math.min(devicePixelRatio || 1, small ? 1.75 : 2));
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.shadowMap.enabled = !small;
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -136,9 +136,10 @@ export function createScene(canvas, stage) {
     const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 2;
     const mat = Standard({ map, roughness: 0.24 });
     mat.onBeforeCompile = (sh) => {
-      sh.vertexShader = `attribute vec2 spot;\n${sh.vertexShader}`.replace('#include <uv_vertex>', `#include <uv_vertex>\n vMapUv = (uv + spot) / vec2(10.0, ${rows}.0);`);
+      sh.uniforms.filas = { value: rows };
+      sh.vertexShader = `attribute vec2 spot; uniform float filas;\n${sh.vertexShader}`.replace('#include <uv_vertex>', '#include <uv_vertex>\n vMapUv = (uv + spot) / vec2(10.0, filas);');
     };
-    mat.customProgramCacheKey = () => `bolas${rows}`;
+    mat.customProgramCacheKey = () => 'bolas'; // el mismo programa para 30 o 200 bolas: cambiar de rango no recompila
     const ball = new THREE.SphereGeometry(r, 18, 12); ball.setAttribute('spot', new THREE.InstancedBufferAttribute(at, 2));
     pack = new THREE.InstancedMesh(ball, mat, total); pack.frustumCulled = false; rig.add(pack);
   }
@@ -171,7 +172,7 @@ export function createScene(canvas, stage) {
     const nr = Math.min(0.17, Math.cbrt(0.21 / total));
     if (nr !== r || (tele && pack?.count !== total) || min !== lo || !geo) {
       balls.forEach(dispose); balls = [];
-      r = nr; lo = min; geo?.dispose();
+      r = nr; lo = min; painted = null; geo?.dispose();
       geo = new THREE.SphereGeometry(r, 28, 18);
       if (tele) packBalls(total);
       if (chute) { rig.remove(chute); chute.geometry.dispose(); }
@@ -200,7 +201,7 @@ export function createScene(canvas, stage) {
   /* ---------- física ---------- */
   let spin = 0, spinTo = 0.2, angle = 0, shuffleEnd = 0, whirlEnd = 0;
   const N = new THREE.Vector3(), rel = new THREE.Vector3(), tmp = new THREE.Vector3(), q = new THREE.Quaternion();
-  let live = balls;
+  let live = balls, flat = new Float64Array(0);
   function step(dt, wild) {
     const balls = live;
     const wallW = -Math.min(spin, 2.4), lim = 1 - r, g = wild ? 7.5 : 6;
@@ -224,20 +225,29 @@ export function createScene(canvas, stage) {
         b.w.lerp(tmp, 0.2);
       }
     }
-    const min2 = 4 * r * r;
-    for (let i = 0; i < balls.length; i++) {
-      const a = balls[i], ap = a.p;
-      for (let j = i + 1; j < balls.length; j++) {
-        const b = balls[j], dx = b.p.x - ap.x, dy = b.p.y - ap.y, dz = b.p.z - ap.z, d2 = dx * dx + dy * dy + dz * dz;
+    // Los choques son lo más repetido (4.000 parejas por paso): van sobre una lista plana de números
+    const min2 = 4 * r * r, n = balls.length;
+    if (flat.length < n * 6) flat = new Float64Array(n * 6);
+    const f = flat;
+    for (let i = 0, o = 0; i < n; i++, o += 6) { const { p, v } = balls[i]; f[o] = p.x; f[o + 1] = p.y; f[o + 2] = p.z; f[o + 3] = v.x; f[o + 4] = v.y; f[o + 5] = v.z; }
+    for (let i = 0; i < n; i++) {
+      const a = i * 6;
+      for (let j = i + 1, b = a + 6; j < n; j++, b += 6) {
+        const dy = f[b + 1] - f[a + 1], dx = f[b] - f[a], dz = f[b + 2] - f[a + 2], d2 = dx * dx + dy * dy + dz * dz;
         if (d2 >= min2 || d2 < 1e-9) continue;
-        const d = Math.sqrt(d2), push = (2 * r - d) * 0.5;
-        N.set(dx / d, dy / d, dz / d);
-        ap.addScaledVector(N, -push); b.p.addScaledVector(N, push);
-        const vn = (b.v.x - a.v.x) * N.x + (b.v.y - a.v.y) * N.y + (b.v.z - a.v.z) * N.z;
-        if (vn < 0) { const k = vn * (vn < -0.5 ? 0.72 : 0.5); a.v.addScaledVector(N, k); b.v.addScaledVector(N, -k); }
-        a.w.multiplyScalar(0.985); b.w.multiplyScalar(0.985);
+        const d = Math.sqrt(d2), push = (2 * r - d) * 0.5, nx = dx / d, ny = dy / d, nz = dz / d;
+        f[a] -= nx * push; f[a + 1] -= ny * push; f[a + 2] -= nz * push;
+        f[b] += nx * push; f[b + 1] += ny * push; f[b + 2] += nz * push;
+        const vn = (f[b + 3] - f[a + 3]) * nx + (f[b + 4] - f[a + 4]) * ny + (f[b + 5] - f[a + 5]) * nz;
+        if (vn < 0) {
+          const k = vn * (vn < -0.5 ? 0.72 : 0.5);
+          f[a + 3] += nx * k; f[a + 4] += ny * k; f[a + 5] += nz * k;
+          f[b + 3] -= nx * k; f[b + 4] -= ny * k; f[b + 5] -= nz * k;
+        }
+        balls[i].w.multiplyScalar(0.985); balls[j].w.multiplyScalar(0.985);
       }
     }
+    for (let i = 0, o = 0; i < n; i++, o += 6) { balls[i].p.set(f[o], f[o + 1], f[o + 2]); balls[i].v.set(f[o + 3], f[o + 4], f[o + 5]); }
     const damp = wild ? 0.999 : 0.992;
     for (const b of balls) {
       b.v.multiplyScalar(damp); b.w.multiplyScalar(0.995);
@@ -280,10 +290,14 @@ export function createScene(canvas, stage) {
   let star = null;
   if (tele) {
     star = new THREE.Mesh(heroGeo, Physical({ map: ballTexture(0, COLORS[0], 1024, aniso), roughness: 0.2 }));
-    star.position.z = -40; scene.add(star);
-    for (const m of [dim, rays, ring]) m.visible = true;
-    renderer.compile(scene, camera); renderer.initTexture(star.material.map); renderer.initTexture(rays.material.map);
-    for (const m of [star, dim, rays, ring]) m.visible = false;
+    star.visible = false; scene.add(star);
+  }
+  // Pintar el número y subirlo a la gráfica se hace mientras se baraja, no en el instante en que sale la bola
+  let painted = null;
+  function prepare(n) {
+    if (!star || hero || painted === n) return;
+    paintBall(star.material.map.image.getContext('2d'), 0, 0, 1024, n, colorOf(n, lo));
+    star.material.map.needsUpdate = true; renderer.initTexture(star.material.map); painted = n;
   }
   function endHero() {
     if (!hero) return;
@@ -299,7 +313,7 @@ export function createScene(canvas, stage) {
     const from = i >= 0 ? balls[i].p.clone() : new THREE.Vector3(0, -0.8, 0);
     if (i >= 0) { dispose(balls[i]); balls.splice(i, 1); }
     if (star) {
-      star.material.map.image = ballCanvas(n, colorOf(n, lo), 1024); star.material.map.needsUpdate = true; star.visible = true;
+      prepare(n); star.visible = true;
       hero = { n, mesh: star, from, target, t0: performance.now(), popped: false };
       return;
     }
@@ -397,6 +411,7 @@ export function createScene(canvas, stage) {
       paper.setMatrixAt(i, M);
     });
     if (any) paper.instanceMatrix.needsUpdate = true;
+    paper.visible = any;
     return any;
   }
   M.makeScale(0, 0, 0);
@@ -409,7 +424,7 @@ export function createScene(canvas, stage) {
     camera.aspect = W / H; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
     layout();
   }
-  let spot = null, from = null, moveT0 = 0, moveMs = 1, moving = false, size = 1, zoom = 1;
+  let spot = null, from = null, moveT0 = 0, moveMs = 1, moving = false, size = 1, zoom = 1, goal = null;
   function measure() {
     const b = stage.getBoundingClientRect();
     if (!b.width || !b.height) return null;
@@ -418,11 +433,11 @@ export function createScene(canvas, stage) {
   }
   // Lleva el bombo a otro hueco de la página con un vuelo suave.
   function moveTo(el, ms) {
-    from = spot; stage = el; watch.disconnect(); watch.observe(el);
+    from = spot; stage = el; watch.disconnect(); watch.observe(el); goal = ms ? measure() : null;
     if (from && ms) { moving = true; moveT0 = performance.now(); moveMs = ms; } else layout();
   }
   function layout() {
-    let to = measure();
+    let to = (moving && goal) || measure(); // medir la página en cada fotograma del vuelo la obligaba a recolocarse
     if (!to) return;
     if (moving) {
       const k = clamp01((performance.now() - moveT0) / moveMs), e = inOut(k);
@@ -443,6 +458,46 @@ export function createScene(canvas, stage) {
   let mx = 0, my = 0;
   if (!small) addEventListener('pointermove', (e) => { mx = e.clientX / W - 0.5; my = e.clientY / H - 0.5; }, { passive: true });
 
+  /* ---------- ritmo en la tele ---------- */
+  // Cada tele tiene su gráfica: se prueba con todo a la vista y se queda la mayor resolución que aguanta 60 imágenes
+  // por segundo. Si ni la menor llega, 30 constantes se ven mejor que 45 a saltos.
+  const WIDTHS = [1280, 1120, 960, 854];
+  let level = 0, gap = 0, slow = 0, checked = false;
+  const setLevel = (k) => { level = k; renderer.setPixelRatio((WIDTHS[k] + 0.01) / W); };
+  async function getReady() {
+    if (!tele) return;
+    await warm;
+    const all = [star, dim, rays, ring, paper], gl = renderer.getContext(), px = new Uint8Array(4);
+    const draw = () => { renderer.render(scene, camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
+    place(star.position, W / 2, H / 2, HERO_Z); star.scale.setScalar(H * 0.25 * pxAt(HERO_Z));
+    place(rays.position, W / 2, H / 2, 6.4); rays.scale.setScalar(H * pxAt(6.4)); place(ring.position, W / 2, H / 2, 6.6);
+    const cost = {};
+    for (let k = 0; k < WIDTHS.length; k++) {
+      setLevel(k); for (const m of all) m.visible = true;
+      draw(); draw(); // la primera vez la gráfica termina de preparar cada material
+      const t = performance.now(); for (let i = 0; i < 4; i++) draw();
+      const ms = cost[WIDTHS[k]] = (performance.now() - t) / 4;
+      for (const m of all) m.visible = false;
+      await new Promise((r) => setTimeout(r)); // deja respirar a la página entre pruebas
+      if (ms <= 10) break;
+      if (k === WIDTHS.length - 1 && ms > 15) gap = 30;
+    }
+    if (gap) { const k = WIDTHS.findIndex((w) => cost[w] <= 26); setLevel(k < 0 ? WIDTHS.length - 1 : k); }
+    // A 854 el bombo se ve dentado: si 960 cabe en un fotograma con algo de margen, compensa. Si luego se atasca, pace() baja.
+    else if (level === 3 && cost[960] <= 13.5) setLevel(2);
+    checked = true;
+    console.info(`BINGO nitidez: ${WIDTHS[level]} px, ${gap ? 30 : 60} por segundo, ms ${JSON.stringify(cost)}`);
+  }
+  // Y si durante la partida se atasca de forma sostenida, baja un escalón
+  function pace(ms) {
+    if (!checked || ms > 250) return;
+    slow = ms > (gap ? 45 : 24) ? slow + 1 : Math.max(0, slow - 0.5);
+    if (slow < 45) return;
+    slow = 0;
+    if (level < WIDTHS.length - 1) setLevel(level + 1); else if (!gap) gap = 30;
+    console.info(`BINGO nitidez: baja a ${WIDTHS[level]} px, ${gap ? 30 : 60} por segundo`);
+  }
+
   /* ---------- bucle ---------- */
   let last = performance.now(), acc = 0;
   function frame(now) {
@@ -450,16 +505,23 @@ export function createScene(canvas, stage) {
     const busy = now < shuffleEnd || hero || now < rain || active;
     // En reposo va a ~30 imágenes por segundo: menos calor y batería en partidas largas.
     if (!busy && !tele && now - last < 30) return;
+    if (gap && now - last < gap) return;
+    if (tele) pace(now - last);
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     const wild = now < shuffleEnd;
     spin += ((wild ? 6 : now < whirlEnd ? 3.2 : spinTo) - spin) * Math.min(1, dt * (wild ? 4 : 1.8));
     angle += spin * dt; cage.rotation.x = -angle;
     for (const b of balls) if (b.wait > 0) b.wait -= dt;
     live = balls.filter((b) => b.wait <= 0);
-    acc += dt;
-    const h = tele ? 1 / 90 : 1 / 150;
-    for (let k = 0; acc >= h && k < 8; k++) { step(h, wild); acc -= h; }
-    if (acc > h) acc = 0;
+    if (tele) { // pasos repartidos en cada fotograma: nunca más de tres, para que un retraso no arrastre al siguiente
+      const n = Math.min(3, Math.max(1, Math.round(dt * 75)));
+      for (let k = 0; k < n; k++) step(Math.min(dt / n, 1 / 60), wild);
+    } else {
+      acc += dt;
+      const h = 1 / 150;
+      for (let k = 0; acc >= h && k < 8; k++) { step(h, wild); acc -= h; }
+      if (acc > h) acc = 0;
+    }
     for (const b of balls) { b.mesh.position.copy(b.p); b.mesh.visible = b.wait <= 0; }
     if (pack) drawPack();
     if (moving) layout();
@@ -478,8 +540,7 @@ export function createScene(canvas, stage) {
   requestAnimationFrame(frame);
 
   return {
-    setBalls, reveal, celebrate, burst, pour, moveTo, shock,
-    get ready() { return warm || Promise.resolve(); },
+    setBalls, reveal, prepare, celebrate, burst, pour, moveTo, shock, getReady,
     whirl(ms) { whirlEnd = performance.now() + ms; },
     shuffle(ms) { endHero(); shuffleEnd = performance.now() + ms; },
     setAuto(on) { spinTo = on ? 0.75 : 0.2; },
